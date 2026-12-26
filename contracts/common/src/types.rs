@@ -38,13 +38,15 @@ pub enum Verdict {
 /// closed without a bonded consensus. It is kept distinct from
 /// `ReexecutionConsensus` so a submission that was never replayed to quorum
 /// can never be presented as one that was, and so nobody is slashed for it.
-///
-/// `ZkProof` is reserved for Phase 2. No entrypoint accepts it today.
 #[contracttype]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResolutionMethod {
     None,
     ReexecutionConsensus,
+    /// A RISC Zero proof of the committed program settled the challenge. Only
+    /// EscrowGate v2 records it, through `resolve_challenge_with_proof`, which
+    /// carries the proof. `resolve_challenge` refuses it in v1 and v2, because
+    /// it carries none.
     ZkProof,
     WindowElapsed,
 }

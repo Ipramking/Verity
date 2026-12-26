@@ -79,7 +79,7 @@ jobs:
       - run: pnpm --filter escrow-gate --filter zk-verifier-registry --filter @verity/sdk build
       - run: pnpm --filter @verity/frontend exec playwright install --with-deps chromium
       - run: pnpm --filter @verity/frontend test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: dashboard-screenshots
