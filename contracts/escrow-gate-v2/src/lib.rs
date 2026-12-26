@@ -60,12 +60,13 @@ pub const RISC0_GROTH16: soroban_sdk::Symbol = soroban_sdk::symbol_short!("risc0
 
 use events::{
     AdminChanged, AdminProposed, AttestationLockReleased, BondSettled, ChallengeExpired,
-    ChallengeOpened, ChallengeResolved, ConfigUpdated, Finalized, ProgramCommitted,
-    ReexecutorApprovalChanged, ReexecutorRegistered, ReexecutorStakeWithdrawn, ReplayAttested,
-    Slashed, SubmissionCreated, TaskProgramRegistered, TaskProgramRetired, TreasuryChanged,
-    VoterRewarded,
+    ChallengeOpened, ChallengeProven, ChallengeResolved, ConfigUpdated, Finalized,
+    ProgramCommitted, ReexecutorApprovalChanged, ReexecutorRegistered, ReexecutorStakeWithdrawn,
+    ReplayAttested, Slashed, SubmissionCreated, TaskProgramRegistered, TaskProgramRetired,
+    TreasuryChanged, VoterRewarded,
 };
 use soroban_sdk::{contract, contractimpl, panic_with_error, Address, Bytes, BytesN, Env, Symbol};
+pub use storage::ProofRecord;
 use verity_common::{
     ChallengeRecord, ConfigRecord, Error, ReexecutorInfo, Resolution, ResolutionMethod,
     SubmissionRecord, TaskType, Verdict,
@@ -1208,15 +1209,35 @@ impl EscrowGateV2 {
         let digest = journal::digest(&e, &journal);
         verifier::verify_receipt(&e, &verifier, &seal, &image_id, &digest)?;
 
-        let resolution = if proven.output_hash == sub.claimed_output_hash {
-            Resolution::Rejected
-        } else {
+        let upheld = proven.output_hash != sub.claimed_output_hash;
+        let resolution = if upheld {
             Resolution::Upheld
+        } else {
+            Resolution::Rejected
         };
         chal.resolution = resolution;
         chal.resolution_method = ResolutionMethod::ZkProof;
         storage::set_challenge(&e, submission_id, &chal);
 
+        let proof = ProofRecord {
+            image_id,
+            journal_digest: digest,
+            proven_output_hash: proven.output_hash,
+            claimed_output_hash: sub.claimed_output_hash,
+            verifier,
+            upheld,
+            verified_at: e.ledger().timestamp(),
+        };
+        storage::set_proof(&e, submission_id, &proof);
+        ChallengeProven {
+            submission_id,
+            image_id: proof.image_id,
+            journal_digest: proof.journal_digest,
+            proven_output_hash: proof.proven_output_hash,
+            claimed_output_hash: proof.claimed_output_hash,
+            upheld,
+        }
+        .publish(&e);
         ChallengeResolved {
             submission_id,
             resolution,
@@ -1410,6 +1431,12 @@ impl EscrowGateV2 {
 
     pub fn get_challenge(e: Env, id: u64) -> Option<ChallengeRecord> {
         storage::get_challenge(&e, id)
+    }
+
+    /// The proof that settled the submission's challenge (#500), or `None` if
+    /// no proof did.
+    pub fn get_proof(e: Env, id: u64) -> Option<ProofRecord> {
+        storage::get_proof(&e, id)
     }
 
     pub fn get_config(e: Env) -> Option<ConfigRecord> {
