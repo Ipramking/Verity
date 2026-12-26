@@ -1045,7 +1045,7 @@ impl EscrowGateV2 {
         //
         // A provable submission is still open to a challenge: there the votes
         // are not the last word, because a proof can contradict them (#509).
-        if !is_provable(&e, submission_id) && consensus_outcome(&sub)?.is_some() {
+        if !is_provable(e, submission_id) && consensus_outcome(&sub)?.is_some() {
             return Err(Error::ConsensusAlreadyReached);
         }
         let min_bond = checked_bps(sub.escrow_value, sub.cfg_challenger_bond_min_bps)?;
