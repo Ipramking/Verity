@@ -8,10 +8,10 @@ use super::*;
 use serde_json::Value;
 use soroban_sdk::{vec, Bytes, Symbol};
 
-const VERIFIER_WASM: &[u8] = include_bytes!("../../testdata/groth16_verifier.wasm");
+pub(super) const VERIFIER_WASM: &[u8] = include_bytes!("../../testdata/groth16_verifier.wasm");
 const CLAIMS: &str = include_str!("../../../../prover/fixtures/valuation/claims.json");
 const MANIFEST: &str = include_str!("../../../../prover/proofs/MANIFEST.json");
-const PROOFS: [(&str, &str); 2] = [
+pub(super) const PROOFS: [(&str, &str); 2] = [
     (
         "calm",
         include_str!("../../../../prover/proofs/calm.proof.json"),
@@ -35,15 +35,15 @@ fn word(value: &Value) -> [u8; 32] {
     unhex(value).try_into().unwrap()
 }
 
-struct Proof {
-    image_id: [u8; 32],
-    input_hash: [u8; 32],
-    seal: std::vec::Vec<u8>,
-    journal: std::vec::Vec<u8>,
+pub(super) struct Proof {
+    pub image_id: [u8; 32],
+    pub input_hash: [u8; 32],
+    pub seal: std::vec::Vec<u8>,
+    pub journal: std::vec::Vec<u8>,
 }
 
 /// A committed proof, after checking it against its manifest entry.
-fn load(name: &str, file: &str) -> Proof {
+pub(super) fn load(name: &str, file: &str) -> Proof {
     let proof: Value = serde_json::from_str(file).unwrap();
     let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
     assert_eq!(proof["dev_mode"], false, "{name}");
@@ -58,16 +58,21 @@ fn load(name: &str, file: &str) -> Proof {
     }
 }
 
+/// The output hash of `claim` ("honest" or "inflated") for the proof called `name`.
+pub(super) fn claimed_output(name: &str, claim: &str) -> [u8; 32] {
+    let claims: Value = serde_json::from_str(CLAIMS).unwrap();
+    word(&claims[name][claim]["output_hash"])
+}
+
 /// The agent claims `claim` ("honest" or "inflated") for the proof's input.
 fn challenged<'a>(e: &'a Env, name: &str, proof: &Proof, claim: &str) -> Dispute<'a> {
-    let claims: Value = serde_json::from_str(CLAIMS).unwrap();
     let verifier = e.register(VERIFIER_WASM, ());
     let d = dispute(
         e,
         &verifier,
         Some(proof.image_id),
         proof.input_hash,
-        word(&claims[name][claim]["output_hash"]),
+        claimed_output(name, claim),
     );
     assert_eq!(d.w.client.get_proof_verifier(&d.id), Some(verifier));
     d

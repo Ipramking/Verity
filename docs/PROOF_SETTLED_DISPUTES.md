@@ -42,9 +42,10 @@ response, stay optimistic (see [Trust assumptions and limits](#8-trust-assumptio
 | Journal spec | `prover/JOURNAL.md` | in review: #616 (#517) |
 | Test verifier | `MockRiscZeroVerifier`, `valid_seal` (tests only) | in review: #641 (#490) |
 | Settle by proof | `resolve_challenge_with_proof(submission_id, seal, journal) -> Result<Verdict, Error>` | in review: #680 (#508) |
-| A proof overrules the votes | `ProofPeriodOpen` (77), and the timing in [§2](#2-flow) | in review (#509) |
 | Record the settling proof | event and storage for the proof that settled a challenge | **proposed** (#500) |
 | Case matrix | honest, wrong-output, wrong-input, wrong-program and garbage proofs | **proposed** (#501) |
+| A proof overrules the votes | `ProofPeriodOpen` (77), and the timing in [§2](#2-flow) | in review (#509) |
+| Challenge and settle in one call | `challenge_with_proof(challenger, submission_id, bond, seal, journal) -> Result<Verdict, Error>` | in review (#507) |
 
 ## 1. Problem and claim
 
@@ -113,6 +114,14 @@ whose agent committed a reviewed program.
    in [§3](#3-what-the-contract-checks-in-order) run. Then
    `resolution_method = ZkProof`, `ChallengeResolved` is published, and
    `finalize` writes the terminal verdict and settles the bonds.
+
+   A challenger who already holds a proof can do steps 3 and 5 in one call,
+   `challenge_with_proof(challenger, submission_id, bond, seal, journal)`
+   (#507). It runs the same checks and ends in the same state. If anything
+   fails, no bond moves and no challenge is stored. The proof does not name
+   its challenger, so someone who sees the transaction before it lands can
+   copy the proof and challenge first. Opening the challenge in its own
+   transaction avoids that.
 6. **Bonds**, the same as a v1 resolution by consensus (`README.md`, the
    verdict table and the paragraph after it):
    - **Upheld** (the proven output differs from the claim): the verdict is
@@ -325,10 +334,13 @@ To put that in context, using testnet's live settings
 - The full transaction fee. It adds read and write bytes, the transaction
   size (a seal is 260 bytes), events and the inclusion fee, and needs a
   simulation against a deployed verifier (`stellar contract invoke --sim-only`).
-- v2's own overhead around the call: the journal decode, one sha256 over 68
-  bytes, and storage reads and writes. It can only be measured once #508
-  exists.
-- Mainnet settings. The CLI has no mainnet RPC configured here.
+
+**Measured since (#504):** the whole `resolve_challenge_with_proof` call, in
+`contracts/escrow-gate-v2/src/test/cost_report.rs`. It uses about 34 million
+instructions in the test and 36.4 million on testnet, about 9% of a
+transaction's limit. The escrow logic is about 2 million of that on testnet. The
+test fails if the call passes half the limit. Mainnet's `tx_max_instructions` is
+also 400,000,000 (read 2026-12-25).
 
 ## 7. Why not
 
