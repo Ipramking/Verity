@@ -44,6 +44,7 @@ response, stay optimistic (see [Trust assumptions and limits](#8-trust-assumptio
 | Settle by proof | `resolve_challenge_with_proof(submission_id, seal, journal) -> Result<Verdict, Error>` | in review: #680 (#508) |
 | Record the settling proof | event and storage for the proof that settled a challenge | **proposed** (#500) |
 | Case matrix | honest, wrong-output, wrong-input, wrong-program and garbage proofs | **proposed** (#501) |
+| Challenge and settle in one call | `challenge_with_proof(challenger, submission_id, bond, seal, journal) -> Result<Verdict, Error>` | in review (#507) |
 
 ## 1. Problem and claim
 
@@ -112,6 +113,14 @@ whose agent committed a reviewed program.
    in [§3](#3-what-the-contract-checks-in-order) run. Then
    `resolution_method = ZkProof`, `ChallengeResolved` is published, and
    `finalize` writes the terminal verdict and settles the bonds.
+
+   A challenger who already holds a proof can do steps 3 and 5 in one call,
+   `challenge_with_proof(challenger, submission_id, bond, seal, journal)`
+   (#507). It runs the same checks and ends in the same state. If anything
+   fails, no bond moves and no challenge is stored. The proof does not name
+   its challenger, so someone who sees the transaction before it lands can
+   copy the proof and challenge first. Opening the challenge in its own
+   transaction avoids that.
 6. **Bonds**, the same as a v1 resolution by consensus (`README.md`, the
    verdict table and the paragraph after it):
    - **Upheld** (the proven output differs from the claim): the verdict is

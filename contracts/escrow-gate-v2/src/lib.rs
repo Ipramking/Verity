@@ -963,8 +963,20 @@ impl EscrowGateV2 {
         submission_id: u64,
         bond: i128,
     ) -> Result<(), Error> {
+        Self::open_challenge_inner(&e, challenger, submission_id, bond)
+    }
+
+    /// Everything open_challenge() does, the challenger's authorization
+    /// included. Not an entrypoint: challenge_with_proof() shares it, so the
+    /// two cannot disagree on who may challenge or when.
+    fn open_challenge_inner(
+        e: &Env,
+        challenger: Address,
+        submission_id: u64,
+        bond: i128,
+    ) -> Result<(), Error> {
         challenger.require_auth();
-        let sub = storage::get_submission(&e, submission_id).ok_or(Error::SubmissionNotFound)?;
+        let sub = storage::get_submission(e, submission_id).ok_or(Error::SubmissionNotFound)?;
         // The agent may not challenge its own submission, as it may not vote on
         // it (AgentCannotAttest). On a slash the challenger is paid a share of
         // the forfeited bond, so a self-challenge would hand part of that bond
@@ -981,7 +993,7 @@ impl EscrowGateV2 {
         if now >= sub.submitted_at.saturating_add(sub.challenge_window_s) {
             return Err(Error::ChallengeWindowClosed);
         }
-        if storage::get_challenge(&e, submission_id).is_some() {
+        if storage::get_challenge(e, submission_id).is_some() {
             return Err(Error::ChallengeAlreadyOpen);
         }
         // A challenge is a bet against an outcome that is still open. Once the
@@ -1003,10 +1015,10 @@ impl EscrowGateV2 {
             return Err(Error::BondTooLow);
         }
 
-        let bond_asset = storage::get_bond_asset(&e).ok_or(Error::NotInitialized)?;
-        let token = soroban_sdk::token::TokenClient::new(&e, &bond_asset);
+        let bond_asset = storage::get_bond_asset(e).ok_or(Error::NotInitialized)?;
+        let token = soroban_sdk::token::TokenClient::new(e, &bond_asset);
         token.transfer(&challenger, e.current_contract_address(), &bond);
-        storage::bump_instance(&e);
+        storage::bump_instance(e);
 
         let chal = ChallengeRecord {
             challenger: challenger.clone(),
@@ -1015,14 +1027,14 @@ impl EscrowGateV2 {
             resolution: Resolution::None,
             resolution_method: ResolutionMethod::None,
         };
-        storage::set_challenge(&e, submission_id, &chal);
+        storage::set_challenge(e, submission_id, &chal);
 
         ChallengeOpened {
             submission_id,
             challenger,
             bond,
         }
-        .publish(&e);
+        .publish(e);
         Ok(())
     }
 
@@ -1084,6 +1096,41 @@ impl EscrowGateV2 {
     /// Reusing a proof on another submission with the same program and input
     /// is harmless, because it proves the same output.
     pub fn resolve_challenge_with_proof(
+        e: Env,
+        submission_id: u64,
+        seal: Bytes,
+        journal: Bytes,
+    ) -> Result<Verdict, Error> {
+        Self::resolve_with_proof_inner(e, submission_id, seal, journal)
+    }
+
+    /// Opens a challenge and settles it with a proof in one call, for a
+    /// challenger who already holds the proof. It is open_challenge() followed
+    /// by resolve_challenge_with_proof(), with the same checks, records,
+    /// payments and events. Any error undoes the whole call: the bond stays
+    /// with the challenger, no challenge is stored and no event is published.
+    ///
+    /// The bond is really at stake: a valid proof of the output the agent
+    /// claimed verifies the agent, and the bond goes to them.
+    ///
+    /// A proof does not name its challenger. Whoever sees this call before it
+    /// lands can copy the proof, challenge first and collect the challenger's
+    /// share. Calling open_challenge() first takes the only challenge slot
+    /// before the proof is shown, at the cost of a second transaction.
+    pub fn challenge_with_proof(
+        e: Env,
+        challenger: Address,
+        submission_id: u64,
+        bond: i128,
+        seal: Bytes,
+        journal: Bytes,
+    ) -> Result<Verdict, Error> {
+        Self::open_challenge_inner(&e, challenger, submission_id, bond)?;
+        Self::resolve_with_proof_inner(e, submission_id, seal, journal)
+    }
+
+    /// Everything resolve_challenge_with_proof() does. Not an entrypoint.
+    fn resolve_with_proof_inner(
         e: Env,
         submission_id: u64,
         seal: Bytes,
