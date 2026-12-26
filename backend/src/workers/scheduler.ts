@@ -5,17 +5,20 @@ import { db } from "../db.js";
 import { env } from "../config/env.js";
 import { server } from "../chain/rpc.js";
 import {
+  claimVoterRewardOnChain,
   consensusOutcome,
   finalizeOnChain,
+  type KeeperTxResult,
   minChallengerBond,
   readChallenge,
   readSubmission,
   releaseAttestationLockOnChain,
   resolveChallengeOnChain,
+  winningVote,
 } from "../chain/actions.js";
 import type { ChallengeResolution } from "@verity/db";
 import { challengeResolutionMethod, fromChainResolution, fromChainResolutionMethod, fromChainVerdict } from "../chain/mappers.js";
-import { recordTerminalVerdict } from "../modules/submissions/verdict.js";
+import { recordFinalizeFee, recordTerminalVerdict } from "../modules/submissions/verdict.js";
 import { exportAttestation } from "../modules/attestations/export.js";
 import { escalateToFullReplay, topUpAssignments } from "../modules/reexecutors/assignment.js";
 import { recordOpenedChallenge } from "../modules/submissions/challenge.js";
@@ -33,13 +36,32 @@ export const schedulerChain = {
   resolveChallengeOnChain: (chainSubmissionId: string) => resolveChallengeOnChain(chainSubmissionId),
   releaseAttestationLockOnChain: (chainSubmissionId: string, reexecutor: string) =>
     releaseAttestationLockOnChain(chainSubmissionId, reexecutor),
+  claimVoterRewardOnChain: (chainSubmissionId: string, reexecutor: string) =>
+    claimVoterRewardOnChain(chainSubmissionId, reexecutor),
 };
+
+/** Release order for a finalized submission's votes: every vote on the losing
+ * side first, so each slash has added its share to the reward pool before a
+ * winning voter's release pays that voter from it. Stable otherwise. With no
+ * winning side (a window that elapsed) the order is left as it is. */
+export function orderVotesForRelease<T extends { match: boolean | null }>(votes: T[], winning: boolean | null): T[] {
+  if (winning === null) return votes;
+  const losing = votes.filter((v) => v.match !== winning);
+  const winners = votes.filter((v) => v.match === winning);
+  return [...losing, ...winners];
+}
 
 /** recordTerminalVerdict reading through the same seam. */
 const recordVerdict = (submissionRowId: string, status: string, txHash?: string | null) =>
   recordTerminalVerdict(submissionRowId, status, txHash, undefined, {
     readSubmission: schedulerChain.readSubmission,
   });
+
+/** Records the verdict a keeper transaction returned, and what it cost. */
+async function recordKeeperVerdict(submissionRowId: string, sent: KeeperTxResult): Promise<void> {
+  await recordVerdict(submissionRowId, sent.status, sent.txHash);
+  await recordFinalizeFee(submissionRowId, sent);
+}
 
 export interface ReadyToSettleSubmission {
   status: string;
@@ -96,8 +118,7 @@ export async function sweepOnce(): Promise<number> {
       .where("id", "=", sub.id)
       .execute();
     try {
-      const { status, txHash } = await schedulerChain.finalizeOnChain(sub.chain_submission_id!);
-      await recordVerdict(sub.id, status, txHash);
+      await recordKeeperVerdict(sub.id, await schedulerChain.finalizeOnChain(sub.chain_submission_id!));
     } catch (err) {
       console.error(`[scheduler] finalize failed for submission ${sub.id}:`, err);
     }
@@ -154,8 +175,7 @@ export async function resolveChallengesOnce(): Promise<number> {
     try {
       const record = await schedulerChain.readSubmission(row.chain_submission_id!);
       if (!record || record.finalized || !consensusOutcome(record)) continue;
-      const { status, txHash } = await schedulerChain.resolveChallengeOnChain(row.chain_submission_id!);
-      await recordVerdict(row.id, status, txHash);
+      await recordKeeperVerdict(row.id, await schedulerChain.resolveChallengeOnChain(row.chain_submission_id!));
       resolved++;
     } catch (err) {
       console.error(`[scheduler] resolve_challenge failed for submission ${row.id}:`, err);
@@ -188,8 +208,7 @@ export async function expireChallengesOnce(): Promise<number> {
   for (const row of stale) {
     await db.updateTable("submission").set({ finalize_attempted_at: new Date() }).where("id", "=", row.id).execute();
     try {
-      const { status, txHash } = await schedulerChain.finalizeOnChain(row.chain_submission_id!);
-      await recordVerdict(row.id, status, txHash);
+      await recordKeeperVerdict(row.id, await schedulerChain.finalizeOnChain(row.chain_submission_id!));
     } catch (err) {
       console.error(`[scheduler] challenge expiry failed for submission ${row.id}:`, err);
     }
@@ -220,7 +239,7 @@ export async function settleOnce(): Promise<number> {
       const votes = await db
         .selectFrom("replay")
         .innerJoin("reexecutor", "reexecutor.id", "replay.reexecutor_id")
-        .select(["replay.id", "replay.lock_released_at", "reexecutor.stellar_account"])
+        .select(["replay.id", "replay.match", "replay.lock_released_at", "reexecutor.stellar_account"])
         .where("replay.submission_id", "=", sub.id)
         .where("replay.status", "=", "confirmed_onchain")
         .execute();
@@ -255,14 +274,50 @@ export async function settleOnce(): Promise<number> {
         );
       }
 
-      for (const vote of votes) {
+      // Losing votes first: their slashes fill the reward pool before the
+      // winners' releases pay from it.
+      const winning = winningVote(record);
+      for (const vote of orderVotesForRelease(votes, winning)) {
         if (vote.lock_released_at) continue;
-        await schedulerChain.releaseAttestationLockOnChain(sub.chain_submission_id!, vote.stellar_account);
+        const { feeStroops } = await schedulerChain.releaseAttestationLockOnChain(
+          sub.chain_submission_id!,
+          vote.stellar_account
+        );
         await db
           .updateTable("replay")
-          .set({ lock_released_at: new Date() })
+          .set({ lock_released_at: new Date(), lock_release_fee_stroops: feeStroops?.toString() ?? null })
           .where("id", "=", vote.id)
           .execute();
+      }
+
+      // A winner released before a later slash (on an earlier tick, or by
+      // anyone else) is still owed that slash's share. Simulated per voter;
+      // sent only when something is owed. A failure is logged and the next
+      // tick tries again (settled_at is not stamped yet), until the same
+      // grace period as missing votes: past it, settlement goes ahead, since
+      // claim_voter_reward() stays open to anyone and the voter is not owed
+      // less for waiting.
+      if (winning !== null) {
+        let claimFailed = false;
+        for (const vote of votes) {
+          if (vote.match !== winning) continue;
+          try {
+            const paid = await schedulerChain.claimVoterRewardOnChain(sub.chain_submission_id!, vote.stellar_account);
+            if (paid > 0n) {
+              console.log(`[scheduler] paid ${paid} late voter reward on submission ${sub.id} to ${vote.stellar_account}`);
+            }
+          } catch (err) {
+            claimFailed = true;
+            console.error(`[scheduler] claim_voter_reward failed for submission ${sub.id}, ${vote.stellar_account}:`, err);
+          }
+        }
+        if (claimFailed) {
+          const waitedS = (Date.now() - new Date(sub.updated_at).getTime()) / 1000;
+          if (waitedS < SETTLE_GRACE_S) continue;
+          console.warn(
+            `[scheduler] settling submission ${sub.id} with a voter reward claim still failing; anyone can call claim_voter_reward()`
+          );
+        }
       }
 
       // Assignments nobody completed can no longer be attested (the contract

@@ -150,3 +150,34 @@ async function waitFor(done: () => Promise<boolean>, timeoutMs = 10_000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+test("the payouts of a challenged submission become one row each, once", dbTests, async () => {
+  const sub = await adopted();
+  const rex = await insertReexecutor();
+  await handleEvent(["challenge_opened", 1n], { challenger: "GCHALLENGER", bond: 500n }, 100, "chal_tx", closedAt);
+
+  await handleTwice(["bond_settled", 1n], { to_agent: 0n, to_challenger: 150n, to_treasury: 25n }, "finalize_tx");
+  await handleTwice(
+    ["slashed", 1n],
+    { reexecutor: rex.stellar_account, amount: 500n, to_challenger: 300n, to_treasury: 200n },
+    "slash_tx"
+  );
+  await handleTwice(["voter_rewarded", 1n], { reexecutor: rex.stellar_account, amount: 7n }, "reward_tx");
+
+  const rows = await db
+    .selectFrom("submission_payout")
+    .select(["kind", "recipient", "amount"])
+    .where("submission_id", "=", sub.id)
+    .orderBy("kind")
+    .execute();
+  assert.deepEqual(
+    rows.map((r) => [r.kind, r.recipient, String(r.amount)]),
+    [
+      ["bond_to_challenger", "GCHALLENGER", "150"],
+      ["bond_to_treasury", null, "25"],
+      ["slash_to_challenger", "GCHALLENGER", "300"],
+      ["slash_to_treasury", null, "200"],
+      ["voter_reward", rex.stellar_account, "7"],
+    ]
+  );
+});

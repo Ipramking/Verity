@@ -108,6 +108,14 @@ export function formatRelativeTime(iso: string): string {
   return rtf.format(diffSec, "second");
 }
 
+/** Formats a timestamp exactly, as "YYYY-MM-DD HH:MM:SS UTC". Degrades to
+ * "\u2014" on invalid dates, like formatRelativeTime. */
+export function formatAbsoluteUtc(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "\u2014";
+  return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
 /** Formats remaining time until a deadline (e.g. "59m 59s remaining").
  * Returns "window closed" when the deadline is in the past.
  * Degrades gracefully to "\u2014" on invalid dates and never throws. */

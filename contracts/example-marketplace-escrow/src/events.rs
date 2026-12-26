@@ -1,7 +1,7 @@
 //! What the reference marketplace publishes, so an off-chain UI can list
 //! escrows and see payouts without polling contract storage.
 
-use soroban_sdk::{contractevent, Address};
+use soroban_sdk::{contractevent, Address, BytesN};
 use verity_common::Verdict;
 
 /// `amount` is in `token`. `escrow_value` is in the units of EscrowGate's bond
@@ -16,6 +16,8 @@ pub struct EscrowCreated {
     pub token: Address,
     pub amount: i128,
     pub escrow_value: i128,
+    /// The input the escrow pins, or `None` when it accepts any.
+    pub input_hash: Option<BytesN<32>>,
 }
 
 /// The poster reclaimed an escrow that reached its deadline and grace period

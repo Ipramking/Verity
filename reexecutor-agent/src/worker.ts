@@ -6,6 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import type { SubmissionRecord } from "escrow-gate";
+import { contractErrorName } from "./contract-errors.js";
 import { ReplayInfrastructureError, runDeterministicFunction } from "./sandbox/runner.js";
 import {
   decideRetrievalTargetUnreachable,
@@ -135,6 +136,10 @@ export interface ReexecutorWorker {
   sync: () => Promise<ReexecutorSyncRow>;
   resync: () => Promise<ReexecutorSyncRow | null>;
   pollOnce: () => Promise<void>;
+  /** Submissions whose assignment failed or was postponed in the latest
+   * `pollOnce` (an inconclusive retrieval included), in the order they failed.
+   * Each is retried on a later poll. */
+  failedInLastPoll: () => string[];
   /** Submissions being worked on right now. */
   inProgress: () => string[];
   beat: () => Promise<void>;
@@ -436,23 +441,23 @@ export function createWorker(options: WorkerOptions): ReexecutorWorker {
     } catch (err) {
       const code = /Error\(Contract, #(\d+)\)/.exec((err as Error).message ?? "")?.[1];
       events?.voteRefused(code ?? "other");
-      if (code === "20" || code === "27") {
-        // #20 ReexecutorNotActive, #27 ReexecutorNotApproved.
+      const reason = contractErrorName(err);
+      if (reason === "ReexecutorNotActive" || reason === "ReexecutorNotApproved") {
         blockVoting();
         log.warn(
-          `${tag}   EscrowGate refused the vote: this account is ${code === "20" ? "not active (stake below the floor)" : "not approved as a voter"}. Pausing work for 60s.`
+          `${tag}   EscrowGate refused the vote: this account is ${reason === "ReexecutorNotActive" ? "not active (stake below the floor)" : "not approved as a voter"}. Pausing work for 60s.`
         );
         await sync().catch((syncErr) =>
           log.warn(`${tag}   sync after vote refusal failed:`, (syncErr as Error).message)
         );
         return;
       }
-      // #23 AlreadyAttested: our vote is already on-chain. #32 ChallengeWindowClosed:
+      // AlreadyAttested: our vote is already on-chain. ChallengeWindowClosed:
       // the submission was finalized before we got to it, or its window closed
       // with no challenge open, after which the contract takes no more votes on
       // it. Either way there is nothing left for us to do for this submission,
       // and retrying would never succeed.
-      if (code !== "23" && code !== "32") throw err;
+      if (reason !== "AlreadyAttested" && reason !== "ChallengeWindowClosed") throw err;
       log.log(`${tag}   nothing to do (already attested, or too late to vote)`);
     }
     attested.add(a.chain_submission_id);
@@ -474,6 +479,7 @@ export function createWorker(options: WorkerOptions): ReexecutorWorker {
 
   function failed(id: string, err: unknown) {
     postpone(id, err);
+    failedThisPoll.add(id);
     log.error(`${tag}   assignment #${id} failed, will retry:`, (err as Error).message);
   }
 
@@ -525,7 +531,11 @@ export function createWorker(options: WorkerOptions): ReexecutorWorker {
     await Promise.all(Array.from({ length: Math.max(1, Math.floor(replayConcurrency)) }, lane));
   }
 
+  /** Reset at the start of every poll; read by `--once` to set the exit code. */
+  let failedThisPoll = new Set<string>();
+
   async function pollOnce() {
+    failedThisPoll = new Set();
     // While voting is blocked, skip the assignment poll as well as the
     // heartbeat so the backend does not keep refreshing last_seen_at and
     // handing quorum seats to a worker that cannot cast a vote.
@@ -616,6 +626,7 @@ export function createWorker(options: WorkerOptions): ReexecutorWorker {
     sync,
     resync,
     pollOnce,
+    failedInLastPoll: () => [...failedThisPoll],
     inProgress: () => [...running],
     beat,
     startHeartbeat: ensureHeartbeat,

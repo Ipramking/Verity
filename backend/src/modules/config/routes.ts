@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { env } from "../../config/env.js";
 import { getGateConfig } from "../../chain/config.js";
+import { readTokenInfo } from "../../chain/token-info.js";
 import { attestationSigningKey } from "../attestations/export.js";
 
 /** The rules this deployment's EscrowGate enforces, read from the contract.
@@ -9,15 +10,15 @@ import { attestationSigningKey } from "../attestations/export.js";
 export async function configRoutes(app: FastifyInstance) {
   app.get("/v1/config", async () => {
     const cfg = await getGateConfig();
+    const bondAsset = await readTokenInfo(env.BOND_ASSET_CONTRACT_ID);
     return {
       deployment: env.DEPLOYMENT_NAME,
       network_passphrase: env.NETWORK_PASSPHRASE,
       escrow_gate_contract_id: env.ESCROW_GATE_CONTRACT_ID,
+      escrow_gate_v2_contract_id: env.ESCROW_GATE_V2_CONTRACT_ID ?? null,
+      risc0_verifier_contract_id: env.RISC0_VERIFIER_CONTRACT_ID ?? null,
       public_api_url: `${env.PUBLIC_SCHEME}://${env.WEB_AUTH_DOMAIN}`,
-      // What the dashboard formats amounts with. It reads "native" or an object
-      // with a symbol and decimals, which this backend does not know for another
-      // token, so the value is left as it was.
-      bond_asset: "native",
+      bond_asset: bondAsset,
       // The contract id of the token bonds and stakes are paid in: checked
       // against the gate's own at startup (chain/bond-asset.ts).
       bond_asset_contract_id: env.BOND_ASSET_CONTRACT_ID,

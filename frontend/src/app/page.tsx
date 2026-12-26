@@ -6,15 +6,16 @@ import type { GateConfig, Reexecutor, Submission, VerificationRatesReport } from
 import { buttonClasses } from "../components/ui/button";
 import { VerdictBadge } from "../components/verdict-badge";
 import { FundAccountButton } from "../components/fund-account-button";
+import { RelativeTime } from "../components/relative-time";
 import { FREIGHTER_INSTALL_URL, explorerUrl, isTestnetPassphrase } from "../lib/config";
 import {
   bpsToPercent,
   formatDuration,
-  formatRelativeTime,
   formatUnits,
   resolveBondAsset,
   truncateMiddle,
 } from "../lib/format";
+import { ExternalLink } from "@/components/ui/external-link";
 
 const linkClass = "text-accent underline-offset-2 hover:underline";
 
@@ -72,7 +73,7 @@ export default async function HomePage() {
             Verdicts an escrow can check before it pays an agent.
           </h1>
           <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-text-secondary">
-            Agents bond their work on Stellar testnet. Staked re-executors replay it and vote.
+            Agents bond their work on Stellar{onTestnet && " testnet"}. Staked re-executors replay it and vote.
             Anyone can challenge. The verdict is on-chain.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -115,7 +116,7 @@ export default async function HomePage() {
                     <div className="min-w-0">
                       <p className="font-mono text-sm">#{s.chain_submission_id}</p>
                       <p className="mt-0.5 truncate text-xs text-text-tertiary">
-                        {s.task_type}, {formatRelativeTime(s.submitted_at)}, agent {truncateMiddle(s.agent_id, 4, 4)}
+                        {s.task_type}, <RelativeTime iso={s.submitted_at} />, agent {truncateMiddle(s.agent_id, 4, 4)}
                       </p>
                     </div>
                     <VerdictBadge status={s.status} resolutionMethod={s.resolution_method} compact align="end" />
@@ -204,20 +205,22 @@ export default async function HomePage() {
             </li>
             {config.reexecutor_allowlist && (
               <li>
-                Stake is free on testnet, so on this deployment the admin approves which staked
-                accounts may vote. The admin chooses the voters, not the verdicts.
+                {onTestnet ? "Stake is free on testnet, so on" : "On"} this deployment the admin approves
+                which staked accounts may vote. The admin chooses the voters, not the verdicts.
               </li>
             )}
-            <li>This is Stellar testnet. The {asset.symbol} has no value and the contracts are unaudited.</li>
+            <li>
+              {onTestnet
+                ? `This is Stellar testnet. The ${asset.symbol} has no value and the contracts are unaudited.`
+                : "The contracts are unaudited."}
+            </li>
           </ul>
-          <a
+          <ExternalLink
             href={explorerUrl("contract", config.escrow_gate_contract_id, config.network_passphrase)}
-            target="_blank"
-            rel="noreferrer"
             className={`mt-5 inline-block font-mono text-xs ${linkClass}`}
           >
             EscrowGate {truncateMiddle(config.escrow_gate_contract_id, 6, 6)} on stellar.expert
-          </a>
+          </ExternalLink>
         </aside>
       </section>
 
@@ -234,9 +237,9 @@ export default async function HomePage() {
             <p className="mt-2 text-sm leading-relaxed text-text-secondary">
               The wallet extension Verity signs with. Create an account in it, or import one.
             </p>
-            <a href={FREIGHTER_INSTALL_URL} target="_blank" rel="noreferrer" className={`mt-3 inline-block text-sm ${linkClass}`}>
+            <ExternalLink href={FREIGHTER_INSTALL_URL} className={`mt-3 inline-block text-sm ${linkClass}`}>
               freighter.app
-            </a>
+            </ExternalLink>
           </li>
           <li>
             <h3 className="text-sm font-medium">{onTestnet ? "Switch it to Testnet" : "Match the configured network"}</h3>
@@ -262,11 +265,11 @@ export default async function HomePage() {
         </ol>
         <p className="mt-10 max-w-[65ch] text-sm leading-relaxed text-text-secondary">
           Then{" "}
-          <Link href="/submissions/new" className={linkClass}>
+          <Link href="/submissions/new" className={`${linkClass} underline`}>
             submit a piece of work
           </Link>{" "}
           and watch it get replayed, challenge someone else&apos;s from its page, or{" "}
-          <Link href="/reexecutors/register" className={linkClass}>
+          <Link href="/reexecutors/register" className={`${linkClass} underline`}>
             stake as a re-executor
           </Link>{" "}
           and run a worker of your own. The minimum stake is {formatUnits(config.min_stake_floor, asset.decimals, asset.symbol)}.

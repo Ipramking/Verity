@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { canonicalJson, parseJsonOrText } from "./canonical.ts";
-import { EXAMPLES, EXAMPLE_LIST, generateExampleEscrowRef } from "./examples.ts";
+import { EXAMPLES, EXAMPLE_LIST, exampleNote, generateExampleEscrowRef } from "./examples.ts";
 import { validateRetrievalSpec } from "./retrieval-spec.ts";
 
 function runDeterministicInNode(functionBody, inputJson) {
@@ -65,6 +65,17 @@ describe("submission form examples", () => {
     for (const example of EXAMPLE_LIST) {
       assert.doesNotMatch(example.label, /simulat|fake|mock/i);
       assert.doesNotMatch(example.note, /simulat|fake|mock/i);
+    }
+  });
+});
+
+describe("exampleNote", () => {
+  it("shows the note as written on testnet, and without naming testnet as the network elsewhere", () => {
+    for (const example of EXAMPLE_LIST) {
+      assert.equal(exampleNote(example, true), example.note);
+      const elsewhere = exampleNote(example, false);
+      assert.match(elsewhere, /^Real submission/);
+      assert.doesNotMatch(elsewhere, /testnet (submission|bond)/);
     }
   });
 });

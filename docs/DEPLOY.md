@@ -20,7 +20,7 @@ re-executor process.
 
 ## 1. Create the deployment (once, from your own machine)
 
-You need `stellar-cli` and Rust. Keys are created in your stellar-cli keystore
+You need `stellar-cli` 30 or newer and Rust. Keys are created in your stellar-cli keystore
 and never leave it except where you copy them in step 2.
 
 ```bash
@@ -152,8 +152,7 @@ five identities (`verity-public-rex1..5`).
 A worker can be built and run on a separate host without the rest of the compose stack:
 
 ```bash
-docker build -f reexecutor-agent/Dockerfile -t verity-reexecutor .
-docker run -d --restart unless-stopped --env-file worker.env verity-reexecutor
+docker run -d --restart unless-stopped --env-file worker.env ghcr.io/devqwinb/verity-reexecutor:main
 ```
 
 Where `worker.env` contains:
@@ -172,8 +171,14 @@ CONNECTIVITY_CHECK_URL=https://soroban-testnet.stellar.org
 **Prerequisites:** The account corresponding to `REEXECUTOR_SECRET_KEY` must be
 staked above the on-chain floor (500 XLM, via dashboard under Re-executors → Register)
 and approved by the deployment admin (`scripts/approve_reexecutor.sh G...`).
-Otherwise, the worker logs that no work will be assigned and idles. No prebuilt
-image is published; it must be built from the repository.
+Otherwise, the worker logs that no work will be assigned and idles.
+
+**Published images.** CI publishes `ghcr.io/devqwinb/verity-backend`, `verity-frontend` and
+`verity-reexecutor` for each `main` commit and `v*` tag. To build the worker yourself instead:
+`docker build -f reexecutor-agent/Dockerfile -t verity-reexecutor .`
+
+The published frontend image is built for Stellar testnet; `NEXT_PUBLIC_*` values are compiled
+into it, so another network needs its own build.
 
 ## 4. Put HTTPS in front
 
@@ -244,9 +249,9 @@ window (about 7 days). The artifacts cannot be rebuilt from chain events at all;
 they are lost, function replay and retrieval checking will fail.
 
 **Monitoring keeper balance.** The keeper pays transaction fees for `finalize`,
-`resolve_challenge`, and `release_attestation_lock`. If the keeper account runs out of XLM, the scheduler
+`resolve_challenge`, `release_attestation_lock`, and `claim_voter_reward`. If the keeper account runs out of XLM, the scheduler
 fails to submit transactions and logs lines like `[scheduler] finalize failed`,
-`[scheduler] resolve_challenge failed`, or `[scheduler] settlement failed`
+`[scheduler] resolve_challenge failed`, `[scheduler] claim_voter_reward failed`, or `[scheduler] settlement failed`
 (visible with `docker compose logs backend`).
 
 Check the balance via Horizon:

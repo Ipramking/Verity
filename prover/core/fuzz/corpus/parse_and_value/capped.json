@@ -1,0 +1,1 @@
+{"schema":"verity.valuation.v1","asset":"USTRY","nav":"100","as_of":1000,"params":{"window_s":100,"min_trade_volume":"5","min_total_volume":"50","max_nav_deviation_bps":500},"trades":[{"price":"900","volume":"60","ts":950}]}

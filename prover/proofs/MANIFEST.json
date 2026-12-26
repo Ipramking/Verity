@@ -1,0 +1,35 @@
+{
+  "format": "verity.proof-manifest.v1",
+  "proofs": {
+    "calm": {
+      "proof": "prover/proofs/calm.proof.json",
+      "fixture": "prover/fixtures/valuation/calm.json",
+      "fixture_sha256": "a375c1e49c52e9de7a247ef7f529cdc9b3a46d83744553dfe928f0e5abed6091",
+      "input_hash": "a375c1e49c52e9de7a247ef7f529cdc9b3a46d83744553dfe928f0e5abed6091",
+      "output_hash": "39d02306c8805b64a068c8f6101c0f721e976b1fb5c0e4bd84f28bdcfbf95d55",
+      "output": "{\"asset\":\"USTRY\",\"capped\":false,\"eligible_trades\":200,\"eligible_volume\":\"508265034731\",\"method\":\"vw_median\",\"schema\":\"verity.valuation.v1.result\",\"value\":\"10499437\"}",
+      "image_id": "a6d78dd647ed7545748dce33e2b148ee0156a85b8693ff7476d0d788e6560cd5",
+      "risc0_version": "3.2.0",
+      "generated": "2026-12-23",
+      "machine": {
+        "cpu": "AMD EPYC 9V74",
+        "os": "Ubuntu 26.04 (GitHub Actions runner)"
+      }
+    },
+    "spike": {
+      "proof": "prover/proofs/spike.proof.json",
+      "fixture": "prover/fixtures/valuation/spike.json",
+      "fixture_sha256": "90f2002fdbb1267d91b0cbe9e74b6e0882c695e8489f82126b58c00723b315cd",
+      "input_hash": "90f2002fdbb1267d91b0cbe9e74b6e0882c695e8489f82126b58c00723b315cd",
+      "output_hash": "2fad36f802527fe59bdbe731a66bec91b462f4cb33fac707bde1d9339c51a559",
+      "output": "{\"asset\":\"USTRY\",\"capped\":false,\"eligible_trades\":201,\"eligible_volume\":\"508275034731\",\"method\":\"vw_median\",\"schema\":\"verity.valuation.v1.result\",\"value\":\"10499437\"}",
+      "image_id": "a6d78dd647ed7545748dce33e2b148ee0156a85b8693ff7476d0d788e6560cd5",
+      "risc0_version": "3.2.0",
+      "generated": "2026-12-23",
+      "machine": {
+        "cpu": "AMD EPYC 9V45",
+        "os": "Ubuntu 26.04 (GitHub Actions runner)"
+      }
+    }
+  }
+}

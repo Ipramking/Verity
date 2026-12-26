@@ -1,6 +1,6 @@
 import { scValToNative } from "@stellar/stellar-sdk";
 import { sql } from "kysely";
-import type { TaskType } from "@verity/db";
+import type { PayoutKind, TaskType } from "@verity/db";
 import { db } from "../db.js";
 import { server } from "../chain/rpc.js";
 import { env } from "../config/env.js";
@@ -12,9 +12,10 @@ import {
   escalateToFullReplay,
 } from "../modules/reexecutors/assignment.js";
 import { escrowGateAsKeeper } from "../chain/clients.js";
+import { invalidateGateConfig } from "../chain/config.js";
 import { consensusOutcome, finalizeOnChain, minChallengerBond, readSubmission } from "../chain/actions.js";
 import { recordOpenedChallenge } from "../modules/submissions/challenge.js";
-import { recordTerminalVerdict } from "../modules/submissions/verdict.js";
+import { recordFinalizeFee, recordTerminalVerdict } from "../modules/submissions/verdict.js";
 import { isTransientError } from "./transient.js";
 
 /** The chain calls the indexer makes, gathered so the database-backed tests
@@ -161,6 +162,9 @@ export function buildChallengeExpiredPatch(params: { closedAt: Date }) {
   };
 }
 
+/** Event kinds this process has already warned that it does not handle. */
+const warnedKinds = new Set<string>();
+
 /** Idempotent by construction: every handler upserts on a unique key derived
  * from on-chain identity (chain_submission_id, (submission,reexecutor) pair,
  * etc.), so replaying the same event twice (e.g. after a restart) is safe. */
@@ -223,7 +227,7 @@ export async function handleEvent(
           .values({
             stellar_account: account,
             stake_amount: v.stake_amount.toString(),
-            stake_asset: "native",
+            stake_asset: env.BOND_ASSET_CONTRACT_ID,
             active: v.active,
           })
           .execute();
@@ -285,7 +289,7 @@ export async function handleEvent(
           .values({
             stellar_account: v.reexecutor,
             stake_amount: info.stake_amount.toString(),
-            stake_asset: "native",
+            stake_asset: env.BOND_ASSET_CONTRACT_ID,
             active: info.active,
             approved: info.approved,
           })
@@ -444,15 +448,51 @@ export async function handleEvent(
       break;
     }
 
-    // Published for integrators; nothing in the database mirrors them yet.
     case "config_updated":
-    case "attestation_lock_released":
-    case "bond_settled":
+      // Nothing in the database mirrors it; only the cached copy goes stale.
+      invalidateGateConfig();
       break;
+
+    // Published for integrators; nothing in the database mirrors them yet.
+    case "attestation_lock_released":
+    case "admin_proposed":
+    case "admin_changed":
+    case "treasury_changed":
+      break;
+
+    case "bond_settled": {
+      const sub = await db
+        .selectFrom("submission")
+        .select(["id", "agent_id"])
+        .where("chain_submission_id", "=", String(topic[1]))
+        .executeTakeFirst();
+      if (!sub) break;
+      const v = value as { to_agent: bigint; to_challenger: bigint; to_treasury: bigint };
+      await recordPayouts(db, sub.id, txHash, closedAt, [
+        { kind: "bond_to_agent", recipient: sub.agent_id, amount: v.to_agent },
+        { kind: "bond_to_challenger", recipient: await challengerOf(sub.id), amount: v.to_challenger },
+        { kind: "bond_to_treasury", recipient: null, amount: v.to_treasury },
+      ]);
+      break;
+    }
+
+    case "voter_rewarded": {
+      const sub = await db
+        .selectFrom("submission")
+        .select(["id"])
+        .where("chain_submission_id", "=", String(topic[1]))
+        .executeTakeFirst();
+      if (!sub) break;
+      const v = value as { reexecutor: string; amount: bigint };
+      await recordPayouts(db, sub.id, txHash, closedAt, [
+        { kind: "voter_reward", recipient: v.reexecutor, amount: v.amount },
+      ]);
+      break;
+    }
 
     case "slashed": {
       const chainSubmissionId = String(topic[1]);
-      const v = value as { reexecutor: string; amount: bigint };
+      const v = value as { reexecutor: string; amount: bigint; to_challenger: bigint; to_treasury: bigint };
       const sub = await db
         .selectFrom("submission")
         .selectAll()
@@ -463,6 +503,12 @@ export async function handleEvent(
         .selectAll()
         .where("stellar_account", "=", v.reexecutor)
         .executeTakeFirst();
+      const split: Payout[] = [
+        { kind: "slash_to_challenger", recipient: sub ? await challengerOf(sub.id) : null, amount: v.to_challenger },
+        { kind: "slash_to_treasury", recipient: null, amount: v.to_treasury },
+      ];
+      // A re-executor this database does not know still paid out.
+      if (!rex && sub) await recordPayouts(db, sub.id, txHash, closedAt, split);
       if (rex) {
         // Read the stake before writing anything. No database connection is
         // held open across a network call, and if this throws nothing has been
@@ -473,6 +519,10 @@ export async function handleEvent(
         // or the retry would find the row, skip the update, and slashed_count
         // would never be corrected.
         await db.transaction().execute(async (trx) => {
+          // Before the early return below: the rows have their own replay
+          // guard, and a slash indexed before this table existed has none yet.
+          if (sub) await recordPayouts(trx, sub.id, txHash, closedAt, split);
+
           const inserted = await trx
             .insertInto("slashing_event")
             .values({
@@ -513,9 +563,52 @@ export async function handleEvent(
       }
       break;
     }
+
+    // Most likely a contract newer than this backend: say so once, not once
+    // per event.
+    default:
+      if (!warnedKinds.has(kind)) {
+        warnedKinds.add(kind);
+        console.warn(
+          `[indexer] ignoring unhandled event kind "${kind}" (first seen in tx ${txHash}, ledger ${ledger})`
+        );
+      }
   }
 }
 
+
+async function challengerOf(submissionId: string): Promise<string | null> {
+  const challenge = await db
+    .selectFrom("challenge")
+    .select("challenger_account")
+    .where("submission_id", "=", submissionId)
+    .executeTakeFirst();
+  return challenge?.challenger_account ?? null;
+}
+
+type Payout = { kind: PayoutKind; recipient: string | null; amount: bigint };
+
+/** One row per non-zero payment; the unique index makes a replay a no-op. */
+async function recordPayouts(
+  conn: typeof db,
+  submissionId: string,
+  txHash: string,
+  closedAt: Date,
+  payouts: Payout[]
+) {
+  const rows = payouts
+    .filter((p) => p.amount > 0n)
+    .map((p) => ({
+      submission_id: submissionId,
+      kind: p.kind,
+      recipient: p.recipient,
+      amount: p.amount.toString(),
+      tx_hash: txHash,
+      ledger_closed_at: closedAt,
+    }));
+  if (rows.length === 0) return;
+  await conn.insertInto("submission_payout").values(rows).onConflict((oc) => oc.doNothing()).execute();
+}
 
 export interface AdoptableSubmission {
   id: string;
@@ -588,10 +681,11 @@ export async function maybeEarlyFinalize(submissionRowId: string, chainSubmissio
   const record = await indexerChain.readSubmission(chainSubmissionId);
   if (!record || record.finalized || !consensusOutcome(record)) return;
 
-  const { status, txHash } = await indexerChain.finalizeOnChain(chainSubmissionId);
-  await recordTerminalVerdict(submissionRowId, status, txHash, undefined, {
+  const sent = await indexerChain.finalizeOnChain(chainSubmissionId);
+  await recordTerminalVerdict(submissionRowId, sent.status, sent.txHash, undefined, {
     readSubmission: indexerChain.readSubmission,
   });
+  await recordFinalizeFee(submissionRowId, sent);
 }
 
 /** Early finalizations the event loop started and has not seen finish, by

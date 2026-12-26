@@ -84,8 +84,9 @@ describe("describeVerdict pinned outputs", () => {
     assert.deepEqual(describeVerdict("verified", "zk_proof", false), {
       label: "Verified",
       tone: "verified",
-      mechanism: "Cryptographic ZK proof",
-      short: "ZK proof",
+      mechanism:
+        "Settled by a proof that the work was re-run, checked on-chain. The proof covers the computation, not the input data.",
+      short: "Proven on dispute",
     });
   });
 
@@ -117,8 +118,9 @@ describe("describeVerdict pinned outputs", () => {
     assert.deepEqual(describeVerdict("slashed", "zk_proof", true), {
       label: "Slashed",
       tone: "slashed",
-      mechanism: "Cryptographic ZK proof",
-      short: "ZK proof",
+      mechanism:
+        "Settled by a proof that the work was re-run, checked on-chain. The proof covers the computation, not the input data.",
+      short: "Proven on dispute",
     });
   });
 
@@ -144,5 +146,13 @@ describe("describeVerdict pinned outputs", () => {
       mechanism: "Finalized on-chain",
       short: "Finalized on-chain",
     });
+  });
+
+  it("says a zk_proof covers the computation and not the input, without claiming the answer is right", () => {
+    for (const status of ["verified", "slashed"]) {
+      const { mechanism, short } = describeVerdict(status, "zk_proof", true);
+      assert.match(mechanism, /not the input data/);
+      assert.doesNotMatch(`${mechanism} ${short}`, /\b(correct|true)\b/i);
+    }
   });
 });

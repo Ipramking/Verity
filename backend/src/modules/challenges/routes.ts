@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../../auth/plugin.js";
 import { db } from "../../db.js";
 import { escrowGateFor } from "../../chain/clients.js";
-import { assertGateCall, assertSimulated, buildWithAccountCheck, relaySignedXdr } from "../../chain/rpc.js";
+import { assertGateCall, assertSimulated, buildWithAccountCheck, feeSourceFor, relaySignedXdr } from "../../chain/rpc.js";
 
 export async function challengesRoutes(app: FastifyInstance) {
   // Read-only list addition (same rationale as GET /v1/submissions above) so
@@ -14,6 +14,8 @@ export async function challengesRoutes(app: FastifyInstance) {
     const query = z
       .object({
         resolved: z.enum(["true", "false"]).optional(),
+        resolution: z.enum(["upheld", "rejected", "expired"]).optional(),
+        resolution_method: z.enum(["reexecution_consensus", "zk_proof", "manual_review"]).optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
         offset: z.coerce.number().int().min(0).optional(),
       })
@@ -27,6 +29,10 @@ export async function challengesRoutes(app: FastifyInstance) {
       .innerJoin("submission", "submission.id", "challenge.submission_id");
     if (query.resolved === "true") filtered = filtered.where("challenge.resolved_at", "is not", null);
     if (query.resolved === "false") filtered = filtered.where("challenge.resolved_at", "is", null);
+    if (query.resolution) filtered = filtered.where("challenge.resolution", "=", query.resolution);
+    if (query.resolution_method) {
+      filtered = filtered.where("challenge.resolution_method", "=", query.resolution_method);
+    }
     const page = filtered
       .select([
         "challenge.id",
@@ -61,7 +67,13 @@ export async function challengesRoutes(app: FastifyInstance) {
 
   app.post("/v1/submissions/:id/challenge", { preHandler: requireAuth }, async (req, reply) => {
     const params = z.object({ id: z.string().uuid() }).parse(req.params);
-    const body = z.object({ bond: z.string().regex(/^[1-9]\d*$/, "must be a positive integer amount in stroops") }).parse(req.body);
+    const body = z
+      .object({
+        bond: z.string().regex(/^[1-9]\d*$/, "must be a positive integer amount in stroops"),
+        /** For a contract-account challenger: the G... account that pays the fee. */
+        fee_source: z.string().optional(),
+      })
+      .parse(req.body);
     const challenger = req.stellarAccount!;
 
     const submission = await db
@@ -75,7 +87,7 @@ export async function challengesRoutes(app: FastifyInstance) {
     }
 
     const chainSubmissionId = submission.chain_submission_id;
-    const client = escrowGateFor(challenger);
+    const client = escrowGateFor(feeSourceFor(challenger, body.fee_source));
     const assembled = await buildWithAccountCheck(() =>
       client.open_challenge({
         challenger,
@@ -106,6 +118,7 @@ export async function challengesRoutes(app: FastifyInstance) {
     assertGateCall(body.signed_transaction_xdr, {
       account: req.stellarAccount!,
       fns: ["open_challenge"],
+      allowContract: true,
       check: (call) => (call.args[1] === chainId ? null : "signed transaction challenges a different submission"),
     });
     const { hash } = await relaySignedXdr(body.signed_transaction_xdr);

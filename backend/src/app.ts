@@ -1,3 +1,4 @@
+import { Keypair } from "@stellar/stellar-sdk";
 import Fastify from "fastify";
 import type { FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
@@ -66,6 +67,29 @@ async function computeReadiness(): Promise<Readiness> {
   }
   const indexer = indexerLag === null || indexerLag <= MAX_INDEXER_LAG_LEDGERS;
   const ok = database && rpc && network && indexer;
+  // Reported for the status page; none of these decides readiness.
+  const [keeperBalance, reexecutorsOnline, lastFinalizedAt] = await Promise.all([
+    orNull(async () =>
+      String((await server.getAccountEntry(Keypair.fromSecret(env.KEEPER_SECRET_KEY).publicKey())).balance)
+    ),
+    orNull(async () => {
+      const row = await db
+        .selectFrom("reexecutor")
+        .select((eb) => eb.fn.countAll().as("online"))
+        .where("active", "=", true)
+        .where("approved", "=", true)
+        .where("last_seen_at", ">", new Date(Date.now() - env.REEXECUTOR_LIVENESS_S * 1000))
+        .executeTakeFirst();
+      return row ? Number(row.online) : null;
+    }),
+    orNull(async () => {
+      const row = await db
+        .selectFrom("submission")
+        .select((eb) => eb.fn.max("settled_at").as("at"))
+        .executeTakeFirst();
+      return row?.at ? new Date(row.at).toISOString() : null;
+    }),
+  ]);
   return {
     code: ok ? 200 : 503,
     body: {
@@ -75,8 +99,19 @@ async function computeReadiness(): Promise<Readiness> {
       escrow_gate_contract_id: env.ESCROW_GATE_CONTRACT_ID,
       workers: env.RUN_WORKERS,
       checks: { database, rpc, network, indexer, indexer_lag_ledgers: indexerLag },
+      keeper_balance_stroops: keeperBalance,
+      reexecutors_online: reexecutorsOnline,
+      last_finalized_at: lastFinalizedAt,
     },
   };
+}
+
+async function orNull<T>(fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
 }
 
 async function check(fn: () => Promise<unknown>): Promise<boolean> {

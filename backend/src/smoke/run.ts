@@ -217,14 +217,6 @@ const DOUBLE = "return { doubled: input.n * 2, source: 'replay' };";
 
 const soroban = new rpc.Server(RPC_URL);
 
-/** Encodes a u64 escrow ID as 32-byte hex (big-endian u64 in the final 8 bytes),
- * matching `escrow_ref_for` in `example-marketplace-escrow`. */
-function escrowRefFor(escrowId: bigint): string {
-  const buf = Buffer.alloc(32);
-  buf.writeBigUInt64BE(escrowId, 24);
-  return buf.toString("hex");
-}
-
 async function simulateRead(contractId: string, caller: string, method: string, args: xdr.ScVal[]): Promise<unknown> {
   const acc = await soroban.getAccount(caller);
   const tx = new TransactionBuilder(acc, { fee: BASE_FEE, networkPassphrase: cfg.network_passphrase })
@@ -236,6 +228,16 @@ async function simulateRead(contractId: string, caller: string, method: string, 
     throw new Error(`simulate ${method} failed: ${rpc.Api.isSimulationError(sim) ? sim.error : "no result"}`);
   }
   return scValToNative(sim.result.retval);
+}
+
+/** The `escrow_ref` a submission must carry for escrow `escrowId`, as 32-byte
+ * hex, read from the marketplace's `escrow_ref` view: the encoding (a hash of
+ * the contract's address and the id) lives only in the contract. */
+async function readEscrowRef(contractId: string, caller: string, escrowId: bigint): Promise<string> {
+  const val = await simulateRead(contractId, caller, "escrow_ref", [nativeToScVal(escrowId, { type: "u64" })]);
+  const ref = Buffer.from(val as Uint8Array);
+  if (ref.length !== 32) throw new Error(`escrow_ref(${escrowId}) returned ${ref.length} bytes, expected 32`);
+  return ref.toString("hex");
 }
 
 async function readTokenBalance(sacId: string, account: string): Promise<bigint> {
@@ -347,6 +349,7 @@ async function fundAndSubmit(
     Address.fromString(nativeSacId).toScVal(),
     nativeToScVal(ESCROW_AMOUNT, { type: "i128" }),
     nativeToScVal(ESCROW_AMOUNT, { type: "i128" }), // escrow_value
+    xdr.ScVal.scvVoid(), // input_hash: None, any input
     nativeToScVal(deadline, { type: "u64" }),
   ]);
   const escrowId = BigInt(created.value as bigint | number | string);
@@ -361,7 +364,7 @@ async function fundAndSubmit(
     agent,
     name,
     { type: "deterministic", functionSource: DOUBLE, input: { n: 21 }, claimedOutput },
-    { escrowRef: escrowRefFor(escrowId), escrowValue: ESCROW_AMOUNT }
+    { escrowRef: await readEscrowRef(escrowContractId, poster, escrowId), escrowValue: ESCROW_AMOUNT }
   );
   return { escrowContractId, nativeSacId, escrowId, submissionId: id, chainId, poster, payee };
 }

@@ -1,0 +1,25 @@
+{
+  "note": "SYNTHETIC. The honest claim is the output proven in prover/proofs. The inflated claim is that output with the spike price as its value.",
+  "calm": {
+    "input": "calm.json",
+    "honest": {
+      "value": "10499437",
+      "output_hash": "39d02306c8805b64a068c8f6101c0f721e976b1fb5c0e4bd84f28bdcfbf95d55"
+    },
+    "inflated": {
+      "value": "1050000000",
+      "output_hash": "3a772cf007792e96e3865cdaa0354a538180e6783c451e8819e316343403bc08"
+    }
+  },
+  "spike": {
+    "input": "spike.json",
+    "honest": {
+      "value": "10499437",
+      "output_hash": "2fad36f802527fe59bdbe731a66bec91b462f4cb33fac707bde1d9339c51a559"
+    },
+    "inflated": {
+      "value": "1050000000",
+      "output_hash": "fb0ca6055ccbbd40297948ca54805d47bbc4b1adda5376d3bee4d275c15bc39d"
+    }
+  }
+}

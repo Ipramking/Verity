@@ -10,6 +10,8 @@ import {
   explorerUrl,
   isTestnetPassphrase,
   MAINNET_PASSPHRASE,
+  networkLabel,
+  networkName,
   TESTNET_PASSPHRASE,
 } from "./config.ts";
 
@@ -60,6 +62,25 @@ describe("explorerUrl and network passphrase helpers", () => {
     );
     assert.equal(isTestnetPassphrase(), true);
   });
+});
+
+describe("networkLabel and networkName", () => {
+  const cases = [
+    [TESTNET_PASSPHRASE, "Testnet", "testnet"],
+    [`  ${TESTNET_PASSPHRASE}\n`, "Testnet", "testnet"],
+    [MAINNET_PASSPHRASE, "Mainnet", "mainnet"],
+    [` ${MAINNET_PASSPHRASE} `, "Mainnet", "mainnet"],
+    [{ network_passphrase: MAINNET_PASSPHRASE }, "Mainnet", "mainnet"],
+    ["Standalone Network ; February 2017", "Custom network", "the network"],
+    ["", "Custom network", "the network"],
+    [undefined, "Testnet", "testnet"],
+  ];
+  for (const [source, label, name] of cases) {
+    it(`names ${JSON.stringify(source)} ${label}`, () => {
+      assert.equal(networkLabel(source), label);
+      assert.equal(networkName(source), name);
+    });
+  }
 });
 
 describe("docs/MAINNET.md checklist", () => {

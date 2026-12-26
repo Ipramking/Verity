@@ -23,6 +23,7 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 /** Stands in for the contract bindings: one open submission, and a vote that
  * takes STUB_VOTE_MS to confirm. */
 const STUB_GATE = `
+export const Errors = {};
 export class Client {
   async get_submission() {
     return { result: {

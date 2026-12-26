@@ -1,0 +1,27 @@
+[package]
+name = "escrow-gate-v2"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+verity-common = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+# A test deploys ExampleMarketplaceEscrow against v2 to show the wire shapes
+# are v1's. It stays a dev-dependency so its entrypoints never reach v2's wasm.
+example-marketplace-escrow = { path = "../example-marketplace-escrow", features = ["testutils"] }
+# The real registry, so tests can change its entries after a submit (#499).
+zk-verifier-registry = { path = "../zk-verifier-registry", features = ["testutils"] }
+# Reads the committed proofs in prover/proofs (#510) and the prover's
+# golden journal vectors (#497).
+serde_json = "1"
+proptest = "1"
+
+[features]
+testutils = ["soroban-sdk/testutils"]

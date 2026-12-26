@@ -1,5 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { canonicalJson } from "./canonical.js";
+import type { ResolutionMethod } from "./types.js";
 
 export interface AttestationPayload {
   schema: string;
@@ -18,7 +19,7 @@ export interface AttestationPayload {
   claim?: {
     task_type?: string;
     verdict: string;
-    resolution_method?: string;
+    resolution_method?: ResolutionMethod;
     attestations?: Array<{
       reexecutor: string;
       matched: boolean | null;

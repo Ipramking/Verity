@@ -14,8 +14,15 @@
 mod events;
 
 use events::{EscrowCreated, EscrowRefunded, EscrowReleased};
-use soroban_sdk::{contract, contractimpl, contracttype, Address, BytesN, Env};
+use soroban_sdk::{contract, contractimpl, contracttype, xdr::ToXdr, Address, BytesN, Env};
 use verity_common::{Error, SubmissionRecord, Verdict};
+
+// Read back with `stellar contract info meta --wasm <file>`. SEP-46 defines
+// no registry of meta keys and SEP-47 only `sep`, so these are Verity's own.
+// The name and version come from this crate's Cargo.toml.
+soroban_sdk::contractmeta!(key = "Description", val = "Verity example marketplace escrow: holds a bounty and pays it only on EscrowGate's verdict");
+soroban_sdk::contractmeta!(key = "verity_contract", val = env!("CARGO_PKG_NAME"));
+soroban_sdk::contractmeta!(key = "verity_version", val = env!("CARGO_PKG_VERSION"));
 
 /// The longest challenge window `EscrowGate` accepts (`MAX_WINDOW_S` in
 /// contracts/escrow-gate/src/lib.rs): 7 days. Duplicated rather than shared,
@@ -56,6 +63,10 @@ pub struct EscrowRecord {
     /// the units of the gate's bond asset. The gate sizes the agent's bond, a
     /// challenger's bond and the challenge window from it.
     pub escrow_value: i128,
+    /// The input the work must be done on, as the `input_hash` an EscrowGate
+    /// submission records, when the poster pinned one. `None` accepts any
+    /// input, for a poster who does not know it in advance.
+    pub input_hash: Option<BytesN<32>>,
     /// A ledger timestamp after which the poster may reclaim the funds with
     /// `refund_expired()` if the payee never delivered.
     pub deadline: u64,
@@ -80,14 +91,16 @@ fn bump(e: &Env, escrow_id: u64) {
 #[contract]
 pub struct ExampleMarketplaceEscrow;
 
-/// `escrow_ref` for escrow `N` is the 32-byte value with all bytes zero except
-/// the last 8, which hold `N` as a big-endian `u64`. This is the convention a
-/// marketplace and its submitters agree on so a submission can be bound to the
-/// escrow it names; a submission must carry it for its escrow to be releasable.
+/// `escrow_ref` for escrow `N` is `sha256(address || N)`: this contract's own
+/// address as XDR (an `ScVal::Address`), then `N` as a big-endian `u64`. A
+/// submission must carry it for its escrow to be releasable. The address makes
+/// it unique across marketplace instances, so a submission made for escrow `N`
+/// of one deployment cannot release escrow `N` of another. This is the only
+/// place the encoding lives: clients read it from the `escrow_ref` view.
 fn escrow_ref_for(e: &Env, escrow_id: u64) -> BytesN<32> {
-    let mut bytes = [0u8; 32];
-    bytes[24..32].copy_from_slice(&escrow_id.to_be_bytes());
-    BytesN::from_array(e, &bytes)
+    let mut preimage = e.current_contract_address().to_xdr(e);
+    preimage.extend_from_array(&escrow_id.to_be_bytes());
+    e.crypto().sha256(&preimage).to_bytes()
 }
 
 #[contractimpl]
@@ -113,9 +126,14 @@ impl ExampleMarketplaceEscrow {
     /// needs no price oracle: a poster who escrows 250 USDC and wants the
     /// work bonded as 2,500 XLM of value passes both numbers.
     ///
+    /// `input_hash`, when set, pins the input the work must be done on:
+    /// `release()` then refuses a submission whose `input_hash` differs, even
+    /// one that verified. `None` accepts any input.
+    ///
     /// `deadline` is a ledger timestamp after which the payee has no promise
     /// of payment: the poster may reclaim the escrow with `refund_expired()`
     /// once the grace period after it has passed. It must be in the future.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_escrow(
         e: Env,
         poster: Address,
@@ -123,6 +141,7 @@ impl ExampleMarketplaceEscrow {
         token: Address,
         amount: i128,
         escrow_value: i128,
+        input_hash: Option<BytesN<32>>,
         deadline: u64,
     ) -> Result<u64, Error> {
         poster.require_auth();
@@ -159,6 +178,7 @@ impl ExampleMarketplaceEscrow {
                 token: token.clone(),
                 amount,
                 escrow_value,
+                input_hash: input_hash.clone(),
                 deadline,
                 released: false,
             },
@@ -172,6 +192,7 @@ impl ExampleMarketplaceEscrow {
             token,
             amount,
             escrow_value,
+            input_hash,
         }
         .publish(&e);
         Ok(id)
@@ -187,7 +208,7 @@ impl ExampleMarketplaceEscrow {
             .storage()
             .persistent()
             .get(&DataKey::Escrow(escrow_id))
-            .ok_or(Error::SubmissionNotFound)?;
+            .ok_or(Error::EscrowNotFound)?;
         if rec.released {
             return Ok(());
         }
@@ -218,6 +239,14 @@ impl ExampleMarketplaceEscrow {
         if submission.escrow_value != rec.escrow_value {
             return Err(Error::InvalidEscrowValue);
         }
+        // A pinned input must be the one the work was done on. Checked before
+        // `finalize`, like the binding above, so a submission on another input
+        // is not finalized as a side effect of a refused release.
+        if let Some(pinned) = &rec.input_hash {
+            if *pinned != submission.input_hash {
+                return Err(Error::EscrowInputMismatch);
+            }
+        }
 
         let verdict: Verdict = e.invoke_contract(
             &gate,
@@ -242,7 +271,9 @@ impl ExampleMarketplaceEscrow {
         // be paid.
         token.transfer(&contract_address, to.clone(), &rec.amount);
         rec.released = true;
-        e.storage().persistent().set(&DataKey::Escrow(escrow_id), &rec);
+        e.storage()
+            .persistent()
+            .set(&DataKey::Escrow(escrow_id), &rec);
         bump(&e, escrow_id);
 
         EscrowReleased {
@@ -273,7 +304,7 @@ impl ExampleMarketplaceEscrow {
             .storage()
             .persistent()
             .get(&DataKey::Escrow(escrow_id))
-            .ok_or(Error::SubmissionNotFound)?;
+            .ok_or(Error::EscrowNotFound)?;
         rec.poster.require_auth();
         if rec.released {
             return Err(Error::AlreadyReleased);
@@ -283,10 +314,16 @@ impl ExampleMarketplaceEscrow {
         }
 
         let token = soroban_sdk::token::TokenClient::new(&e, &rec.token);
-        token.transfer(&e.current_contract_address(), rec.poster.clone(), &rec.amount);
+        token.transfer(
+            &e.current_contract_address(),
+            rec.poster.clone(),
+            &rec.amount,
+        );
 
         rec.released = true;
-        e.storage().persistent().set(&DataKey::Escrow(escrow_id), &rec);
+        e.storage()
+            .persistent()
+            .set(&DataKey::Escrow(escrow_id), &rec);
         bump(&e, escrow_id);
         EscrowRefunded {
             escrow_id,
@@ -304,6 +341,13 @@ impl ExampleMarketplaceEscrow {
     /// declare.
     pub fn get_escrow(e: Env, escrow_id: u64) -> Option<EscrowRecord> {
         e.storage().persistent().get(&DataKey::Escrow(escrow_id))
+    }
+
+    /// The `escrow_ref` an EscrowGate submission must carry for escrow
+    /// `escrow_id` of this marketplace to be releasable: the exact value
+    /// `release` checks. Read-only; it does not check that the escrow exists.
+    pub fn escrow_ref(e: Env, escrow_id: u64) -> BytesN<32> {
+        escrow_ref_for(&e, escrow_id)
     }
 }
 

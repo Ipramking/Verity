@@ -1,11 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { StrKey } from "@stellar/stellar-sdk";
 import { requireAuth } from "../../auth/plugin.js";
 import { db } from "../../db.js";
 import { escrowGateFor } from "../../chain/clients.js";
 import { minChallengerBond, readSubmission } from "../../chain/actions.js";
 import { env } from "../../config/env.js";
-import { assertSimulated, buildWithAccountCheck, parseGateCall, relaySignedXdr, server } from "../../chain/rpc.js";
+import { assertGateCall, assertSimulated, buildWithAccountCheck, feeSourceFor, parseGateCall, relaySignedXdr, server } from "../../chain/rpc.js";
 import { bufFromHex, escrowRefBytes, toChainTaskType } from "../../chain/mappers.js";
 import { canonicalJson } from "../../chain/canonical.js";
 import { HttpError } from "../../http-error.js";
@@ -136,7 +137,8 @@ export async function submissionsRoutes(app: FastifyInstance) {
     // Build and simulate: assertSimulated checks that simulation succeeded
     // so a submission the contract would reject (bond too low, etc.)
     // fails before creating a draft row.
-    const client = escrowGateFor(agent);
+    // A contract account cannot pay fees: the transaction is sent by fee_source.
+    const client = escrowGateFor(feeSourceFor(agent, body.fee_source));
     const assembled = await buildWithAccountCheck(() =>
       client.submit({
         agent,
@@ -150,6 +152,7 @@ export async function submissionsRoutes(app: FastifyInstance) {
     );
     assertSimulated(assembled);
     const unsignedXdr = assembled.toXDR();
+    const built = parseGateCall(unsignedXdr);
     const values = {
       escrow_ref: body.escrow_ref,
       task_type: body.task_type,
@@ -165,7 +168,8 @@ export async function submissionsRoutes(app: FastifyInstance) {
       // what we just built is the hash it will have on-chain. The indexer
       // uses it to tie the SubmissionCreated event back to this exact row,
       // and the relay step uses it to accept only this transaction.
-      chain_tx_hash: Buffer.from(assembled.built!.hash()).toString("hex"),
+      chain_tx_hash: built.hash,
+      chain_invocation_xdr: built.invocation,
     };
 
     const updateExistingDraft = async (submissionId: string) => {
@@ -249,13 +253,37 @@ export async function submissionsRoutes(app: FastifyInstance) {
     }
     if (draft.chain_submission_id) return { submission: draft, tx_hash: draft.chain_tx_hash };
 
-    // Checked before anything is broadcast: only the exact transaction built
-    // for this draft is relayed, never whatever the caller happened to sign.
-    if (parseGateCall(body.signed_transaction_xdr).hash !== draft.chain_tx_hash) {
-      reply.code(400);
-      return { error: "signed transaction is not the one built for this submission" };
+    // Checked before anything is broadcast: only what was built for this draft
+    // is relayed, never whatever the caller happened to sign.
+    if (StrKey.isValidContract(draft.agent_id)) {
+      // Signing the authorization entry changes the transaction, so the match
+      // is on the contract call, and the entry must be this agent's.
+      const call = assertGateCall(body.signed_transaction_xdr, {
+        account: draft.agent_id,
+        fns: ["submit"],
+        allowContract: true,
+        check: (c) =>
+          c.invocation === draft.chain_invocation_xdr ? null : "signed transaction is not the one built for this submission",
+      });
+      // One transaction at a time per draft: two differently signed versions of
+      // the same call would otherwise both reach the chain.
+      const claimed = await db
+        .updateTable("submission")
+        .set({ relay_started_at: new Date(), chain_tx_hash: call.hash })
+        .where("id", "=", draft.id)
+        .where((eb) => eb.or([eb("relay_started_at", "is", null), eb("chain_tx_hash", "=", call.hash)]))
+        .returning("id")
+        .executeTakeFirst();
+      if (!claimed) {
+        throw new HttpError(409, "another transaction for this submission is already being relayed");
+      }
+    } else {
+      if (parseGateCall(body.signed_transaction_xdr).hash !== draft.chain_tx_hash) {
+        reply.code(400);
+        return { error: "signed transaction is not the one built for this submission" };
+      }
+      await db.updateTable("submission").set({ relay_started_at: new Date() }).where("id", "=", draft.id).execute();
     }
-    await db.updateTable("submission").set({ relay_started_at: new Date() }).where("id", "=", draft.id).execute();
     let relayed: Awaited<ReturnType<typeof relaySignedXdr>>;
     try {
       relayed = await relaySignedXdr(body.signed_transaction_xdr);
@@ -344,8 +372,16 @@ export async function submissionsRoutes(app: FastifyInstance) {
       .select("id")
       .where("submission_id", "=", params.id)
       .executeTakeFirst();
+    const payouts = await db
+      .selectFrom("submission_payout")
+      .select(["kind", "recipient", "amount", "tx_hash", "ledger_closed_at"])
+      .where("submission_id", "=", params.id)
+      .orderBy("ledger_closed_at")
+      .orderBy("kind")
+      .execute();
     return {
       submission,
+      payouts,
       replays,
       spot_checks: spotChecks,
       challenge: challenge ?? null,

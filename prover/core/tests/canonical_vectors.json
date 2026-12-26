@@ -1,0 +1,15 @@
+{
+  "reference": "canonicalJson and canonicalHash in reexecutor-agent/src/sandbox/canonical.ts",
+  "vectors": [
+    {"value":{"schema":"verity.valuation.v1.result","asset":"USTRY","value":"10500000","method":"nav_fallback","capped":false,"eligible_trades":1,"eligible_volume":"25000000000"},"canonical":"{\"asset\":\"USTRY\",\"capped\":false,\"eligible_trades\":1,\"eligible_volume\":\"25000000000\",\"method\":\"nav_fallback\",\"schema\":\"verity.valuation.v1.result\",\"value\":\"10500000\"}","sha256":"33ff6d11cafa667cf70305754ffac5052db10ea1c77d672dd25763062dc7f9a7"},
+    {"value":{"schema":"verity.valuation.v1.result","asset":"USTRY","value":"11025000","method":"vw_median","capped":true,"eligible_trades":200,"eligible_volume":"5000000000000"},"canonical":"{\"asset\":\"USTRY\",\"capped\":true,\"eligible_trades\":200,\"eligible_volume\":\"5000000000000\",\"method\":\"vw_median\",\"schema\":\"verity.valuation.v1.result\",\"value\":\"11025000\"}","sha256":"b2b8438a5ca3c6961430f644aeb6399d18756818a5e50cbf5792fd7c513e5e20"},
+    {"value":{},"canonical":"{}","sha256":"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"},
+    {"value":{"empty":""},"canonical":"{\"empty\":\"\"}","sha256":"5ddea0bed9ab50512425b4c9fa9698e0bacfb81414a3e65f3af66c9e85a9c8f0"},
+    {"value":{"b":true,"a":false},"canonical":"{\"a\":false,\"b\":true}","sha256":"fa59f59e6d51fd60bca1fdde5b90378aac933deaba6ca6a1211cecc86cebc166"},
+    {"value":{"b":{"y":1,"x":{"d":"2","c":"1"}},"a":{"z":0}},"canonical":"{\"a\":{\"z\":0},\"b\":{\"x\":{\"c\":\"1\",\"d\":\"2\"},\"y\":1}}","sha256":"65627d977bad1ecbdaefbdd71ce46aaa0229bb12befd3e6851c33a43241d82f1"},
+    {"value":{"9":5,"10":4,"b":1,"B":2,"a":3,"_":6,"a.b":7,"a-b":8},"canonical":"{\"10\":4,\"9\":5,\"B\":2,\"_\":6,\"a\":3,\"a-b\":8,\"a.b\":7,\"b\":1}","sha256":"cc4137fff224e80dfcc52f8edda172ecac3461b5d88a9263815973245907aec2"},
+    {"value":{"max":9007199254740991,"zero":0},"canonical":"{\"max\":9007199254740991,\"zero\":0}","sha256":"d1c6de4fff64001e181a639bafdc8cf052b2b3c99db136a90f8653ac648f1b48"},
+    {"value":{"list":[{"b":2,"a":1},"x",[],true]},"canonical":"{\"list\":[{\"a\":1,\"b\":2},\"x\",[],true]}","sha256":"aceba7dec88650b61d45666623ed24bd896b30825d43567b42646e582bf1f059"},
+    {"value":{"allowed":"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-"},"canonical":"{\"allowed\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-\"}","sha256":"e4cd957e2758c1e8bdbc74d96ea94ae8fd90398260d87070515197864ff624fc"}
+  ]
+}

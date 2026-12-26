@@ -36,6 +36,7 @@ const emptyDb = new Kysely<Database>({
 });
 
 async function health(t: TestContext, getNetwork: () => Promise<{ passphrase: string }>) {
+  t.mock.method(server, "getAccountEntry", async () => ({ balance: 0n }) as any);
   t.mock.method(db, "getExecutor", () => emptyDb.getExecutor());
   t.mock.method(db, "selectFrom", emptyDb.selectFrom.bind(emptyDb));
   t.mock.method(server, "getLatestLedger", async () => ({ sequence: 100 }));
@@ -67,4 +68,36 @@ test("/health is 503 with checks.network false when the RPC cannot say which net
   });
   assert.equal(status, 503);
   assert.equal(checks.network, false);
+});
+
+test("/health reports the keeper balance and online re-executors, null when unknown", async (t) => {
+  t.mock.method(db, "getExecutor", () => emptyDb.getExecutor());
+  t.mock.method(server, "getLatestLedger", async () => ({ sequence: 100 }));
+  t.mock.method(server, "getNetwork", async () => ({ passphrase: Networks.TESTNET }));
+  const balance = t.mock.method(server, "getAccountEntry", async () => ({ balance: 1234567n }) as any);
+  t.mock.method(db, "selectFrom", ((table: string) => {
+    const query: any = {
+      select: () => query,
+      where: () => query,
+      executeTakeFirst: async () =>
+        table === "reexecutor" ? { online: "3" } : table === "submission" ? { at: new Date(0) } : undefined,
+    };
+    return query;
+  }) as any);
+
+  const app = await buildApp();
+  const body = (await app.inject({ method: "GET", url: "/health" })).json();
+  await app.close();
+  assert.equal(body.keeper_balance_stroops, "1234567");
+  assert.equal(body.reexecutors_online, 3);
+  assert.equal(body.last_finalized_at, "1970-01-01T00:00:00.000Z");
+
+  balance.mock.mockImplementation(async () => {
+    throw new Error("unreachable");
+  });
+  const again = await buildApp();
+  const res = await again.inject({ method: "GET", url: "/health" });
+  await again.close();
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().keeper_balance_stroops, null);
 });

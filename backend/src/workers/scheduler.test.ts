@@ -23,6 +23,7 @@ const {
   submissionRepairPatch,
   reconcileChallengeDecision,
   isReadyToSettle,
+  orderVotesForRelease,
 } = await import("./scheduler.js");
 
 describe("shouldCheckOnChainChallenge", () => {
@@ -382,5 +383,25 @@ describe("isReadyToSettle", () => {
         );
       }
     }
+  });
+});
+
+describe("orderVotesForRelease", () => {
+  const votes = [
+    { id: "w1", match: true },
+    { id: "l1", match: false },
+    { id: "w2", match: true },
+    { id: "l2", match: false },
+  ];
+  it("puts every losing vote first, keeping the order within each side", () => {
+    assert.deepEqual(orderVotesForRelease(votes, true).map((v) => v.id), ["l1", "l2", "w1", "w2"]);
+    assert.deepEqual(orderVotesForRelease(votes, false).map((v) => v.id), ["w1", "w2", "l1", "l2"]);
+  });
+  it("leaves the order alone when there is no winning side", () => {
+    assert.deepEqual(orderVotesForRelease(votes, null).map((v) => v.id), ["w1", "l1", "w2", "l2"]);
+  });
+  it("treats a vote with no recorded match as losing, so it is released before winners are paid", () => {
+    const withNull = [{ id: "w", match: true }, { id: "n", match: null }];
+    assert.deepEqual(orderVotesForRelease(withNull, true).map((v) => v.id), ["n", "w"]);
   });
 });

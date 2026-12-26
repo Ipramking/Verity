@@ -22,6 +22,7 @@ const {
   buildChallengeOpenedRow,
   buildChallengeResolvedPatch,
   buildChallengeExpiredPatch,
+  handleEvent,
 } = await import("./indexer.js");
 const { fromChainResolution } = await import("../chain/mappers.js");
 
@@ -172,4 +173,31 @@ test("buildReplayAttestedPatch and buildSpotCheckEvidence record ledger close ti
     ledger: 150,
     ledger_closed_at: "2026-11-22T10:05:15.000Z",
   });
+});
+
+test("handleEvent warns once per unknown event kind and never about the ones ignored on purpose", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const send = (kind: string, ledger: number) => handleEvent([kind], {}, ledger, `tx_${ledger}`, new Date());
+
+  for (const kind of [
+    "config_updated",
+    "attestation_lock_released",
+    "admin_proposed",
+    "admin_changed",
+    "treasury_changed",
+  ]) {
+    await send(kind, 1);
+  }
+  assert.equal(warn.mock.callCount(), 0);
+
+  await send("proof_submitted", 7);
+  await send("proof_submitted", 8);
+  await send("another_new_kind", 9);
+  assert.deepEqual(
+    warn.mock.calls.map((c) => c.arguments[0]),
+    [
+      '[indexer] ignoring unhandled event kind "proof_submitted" (first seen in tx tx_7, ledger 7)',
+      '[indexer] ignoring unhandled event kind "another_new_kind" (first seen in tx tx_9, ledger 9)',
+    ]
+  );
 });

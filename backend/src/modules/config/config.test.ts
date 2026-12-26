@@ -23,6 +23,9 @@ Object.assign(process.env, {
 const { escrowGateAsKeeper } = await import("../../chain/clients.js");
 const { attestationSigningKey } = await import("../attestations/export.js");
 const { buildApp } = await import("../../app.js");
+const { env } = await import("../../config/env.js");
+const { tokenReader } = await import("../../chain/token-info.js");
+tokenReader.read = async (_id, method) => (method === "symbol" ? "native" : 7);
 
 const mockGateConfig = {
   min_stake_floor: 5000000000n,
@@ -54,6 +57,10 @@ test("/v1/config returns attestation_signing_key matching configured attestor", 
   const data = res.json();
   assert.equal(data.attestation_signing_key, attestor.publicKey());
   assert.equal(data.attestation_signing_key, attestationSigningKey);
+  assert.equal(typeof data.bond_asset, "object");
+  assert.equal(data.bond_asset.contract_id, env.BOND_ASSET_CONTRACT_ID);
+  assert.equal(data.bond_asset.symbol, "native");
+  assert.equal(data.bond_asset.decimals, 7);
 });
 
 test("stellar.toml includes VERITY_ATTESTATION_SIGNING_KEY", async () => {
@@ -68,4 +75,20 @@ test("stellar.toml includes VERITY_ATTESTATION_SIGNING_KEY", async () => {
     res.body.includes(`VERITY_ATTESTATION_SIGNING_KEY="${attestor.publicKey()}"`),
     "stellar.toml must contain VERITY_ATTESTATION_SIGNING_KEY with configured key"
   );
+});
+
+test("/v1/config returns the v2 gate and verifier ids, null when unset", async () => {
+  const app = await buildApp();
+  const unset = (await app.inject({ method: "GET", url: "/v1/config" })).json();
+  assert.equal(unset.escrow_gate_v2_contract_id, null);
+  assert.equal(unset.risc0_verifier_contract_id, null);
+
+  const { env } = await import("../../config/env.js");
+  const gate = StrKey.encodeContract(Buffer.alloc(32, 1));
+  const verifier = StrKey.encodeContract(Buffer.alloc(32, 2));
+  Object.assign(env, { ESCROW_GATE_V2_CONTRACT_ID: gate, RISC0_VERIFIER_CONTRACT_ID: verifier });
+
+  const set = (await app.inject({ method: "GET", url: "/v1/config" })).json();
+  assert.equal(set.escrow_gate_v2_contract_id, gate);
+  assert.equal(set.risc0_verifier_contract_id, verifier);
 });

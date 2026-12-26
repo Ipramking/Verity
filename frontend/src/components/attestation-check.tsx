@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Truncated } from "./truncated";
 import { Button, buttonClasses } from "./ui/button";
 import { canonicalJson } from "../lib/canonical";
+import { ScrollRegion } from "./ui/scroll-region";
 import {
   attestationFilename,
   verifyEd25519Signature,
   type SignatureCheckResult,
 } from "../lib/strkey";
-import { truncateMiddle } from "../lib/format";
 import type { Attestation } from "../lib/types";
+import { ExternalLink } from "@/components/ui/external-link";
 
 const README_VERIFY_ATTESTATION_URL =
   "https://github.com/DevQwinB/Verity/blob/main/README.md#verify-an-attestation";
@@ -91,12 +93,14 @@ export function AttestationCheck({
     <div className="space-y-3">
       <div>
         <p className="text-xs text-text-tertiary">Canonical JSON (exact signed bytes)</p>
-        <pre
+        <ScrollRegion
+          as="pre"
+          label="Canonical JSON"
           ref={canonicalRef}
           className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border-subtle bg-surface p-3 font-mono text-xs leading-relaxed text-text-secondary"
         >
           {attestation.canonical}
-        </pre>
+        </ScrollRegion>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -143,19 +147,17 @@ export function AttestationCheck({
             {result.signature.status === "valid" ? (
               <span className="font-medium text-status-verified">
                 Passed — valid for signer{" "}
-                {attestation.signer ? truncateMiddle(attestation.signer, 6, 6) : ""}
+                {attestation.signer ? <Truncated value={attestation.signer} /> : ""}
               </span>
             ) : result.signature.status === "unsupported" ? (
               <span className="text-text-secondary">
                 This browser does not support WebCrypto Ed25519. Download the JSON and run the{" "}
-                <a
+                <ExternalLink
                   href={README_VERIFY_ATTESTATION_URL}
-                  target="_blank"
-                  rel="noreferrer"
                   className="text-accent underline-offset-2 hover:underline"
                 >
                   README verification script
-                </a>
+                </ExternalLink>
                 .
               </span>
             ) : (
@@ -171,14 +173,12 @@ export function AttestationCheck({
         This check only shows that the record is self-consistent and was signed by the key shown
         above — not that the work or verdict is correct. Trusting that key means comparing it with
         the operator&apos;s published key (see{" "}
-        <a
+        <ExternalLink
           href={README_VERIFY_ATTESTATION_URL}
-          target="_blank"
-          rel="noreferrer"
           className="text-accent underline-offset-2 hover:underline"
         >
           Verify an attestation in the README
-        </a>
+        </ExternalLink>
         ).
       </p>
     </div>

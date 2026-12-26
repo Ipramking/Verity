@@ -3,8 +3,8 @@
 use crate::events::{ProofVerified, VerifierDeregistered, VerifierRegistered};
 use crate::{ZkVerifierRegistry, ZkVerifierRegistryClient};
 use soroban_sdk::{
-    contract, contractimpl, events::Event as _, testutils::Address as _, testutils::Events as _, vec, Address,
-    Bytes, Env, Symbol,
+    contract, contractimpl, events::Event as _, testutils::Address as _, testutils::Events as _,
+    vec, Address, Bytes, Env, Symbol,
 };
 use verity_common::Error;
 
@@ -97,6 +97,54 @@ fn deregister_removes_from_list_and_blocks_future_accept() {
     assert!(matches!(res, Err(Ok(Error::VerifierNotRegistered))));
 }
 
+// ---- get_verifier ----
+
+#[test]
+fn get_verifier_is_none_on_a_fresh_registry() {
+    let e = Env::default();
+    let (client, _admin) = setup(&e);
+    assert_eq!(client.get_verifier(&Symbol::new(&e, "groth16")), None);
+}
+
+#[test]
+fn get_verifier_returns_the_registered_address() {
+    let e = Env::default();
+    let (client, admin) = setup(&e);
+    let groth16 = Address::generate(&e);
+    let other = Address::generate(&e);
+    client.register_verifier(&admin, &Symbol::new(&e, "groth16"), &groth16);
+    client.register_verifier(&admin, &Symbol::new(&e, "other"), &other);
+
+    assert_eq!(
+        client.get_verifier(&Symbol::new(&e, "groth16")),
+        Some(groth16)
+    );
+    assert_eq!(client.get_verifier(&Symbol::new(&e, "other")), Some(other));
+    assert_eq!(client.get_verifier(&Symbol::new(&e, "unknown")), None);
+}
+
+#[test]
+fn get_verifier_is_none_after_deregister() {
+    let e = Env::default();
+    let (client, admin) = setup(&e);
+    let sym = Symbol::new(&e, "groth16");
+    client.register_verifier(&admin, &sym, &Address::generate(&e));
+    client.deregister_verifier(&admin, &sym);
+    assert_eq!(client.get_verifier(&sym), None);
+}
+
+#[test]
+fn get_verifier_needs_no_auth() {
+    let e = Env::default();
+    let (client, admin) = setup(&e);
+    let sym = Symbol::new(&e, "groth16");
+    let verifier = Address::generate(&e);
+    client.register_verifier(&admin, &sym, &verifier);
+
+    assert_eq!(client.get_verifier(&sym), Some(verifier));
+    assert!(e.auths().is_empty());
+}
+
 // ---- a real verifier behind the registry ----
 
 /// Stand-in verifier, test-only. The first proof byte picks the behaviour:
@@ -126,8 +174,17 @@ fn setup_with_mock(e: &Env) -> (ZkVerifierRegistryClient<'_>, Address, Symbol) {
     (client, admin, sym)
 }
 
-fn proof_verified_was_emitted(e: &Env, client: &ZkVerifierRegistryClient, sym: &Symbol, id: u64) -> bool {
-    let expected = ProofVerified { proof_system: sym.clone(), submission_id: id }.to_xdr(e, &client.address);
+fn proof_verified_was_emitted(
+    e: &Env,
+    client: &ZkVerifierRegistryClient,
+    sym: &Symbol,
+    id: u64,
+) -> bool {
+    let expected = ProofVerified {
+        proof_system: sym.clone(),
+        submission_id: id,
+    }
+    .to_xdr(e, &client.address);
     e.events().all().events().contains(&expected)
 }
 
@@ -206,11 +263,18 @@ fn deregister_verifier_rejects_a_system_that_was_never_registered() {
 fn removing_a_middle_verifier_keeps_the_others_in_order() {
     let e = Env::default();
     let (client, admin) = setup(&e);
-    let (a, b, c) = (Symbol::new(&e, "a"), Symbol::new(&e, "b"), Symbol::new(&e, "c"));
+    let (a, b, c) = (
+        Symbol::new(&e, "a"),
+        Symbol::new(&e, "b"),
+        Symbol::new(&e, "c"),
+    );
     for sym in [&a, &b, &c] {
         client.register_verifier(&admin, sym, &Address::generate(&e));
     }
-    assert_eq!(client.list_verifiers(), vec![&e, a.clone(), b.clone(), c.clone()]);
+    assert_eq!(
+        client.list_verifiers(),
+        vec![&e, a.clone(), b.clone(), c.clone()]
+    );
 
     client.deregister_verifier(&admin, &b);
     assert_eq!(client.list_verifiers(), vec![&e, a.clone(), c.clone()]);
@@ -230,8 +294,11 @@ fn register_and_deregister_emit_their_events() {
     let verifier = Address::generate(&e);
 
     client.register_verifier(&admin, &sym, &verifier);
-    let registered = VerifierRegistered { proof_system: sym.clone(), verifier_contract: verifier }
-        .to_xdr(&e, &client.address);
+    let registered = VerifierRegistered {
+        proof_system: sym.clone(),
+        verifier_contract: verifier,
+    }
+    .to_xdr(&e, &client.address);
     assert!(e.events().all().events().contains(&registered));
 
     client.deregister_verifier(&admin, &sym);
@@ -533,6 +600,81 @@ mod admin_transfer {
                 client.accept_admin(&next);
             }
             assert_eq!(ttl(), 500_000, "{half}");
+        }
+    }
+}
+
+// ---- property: no proof is accepted for an unregistered system ----
+
+mod unregistered_systems {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// A valid `Symbol`: up to 32 of `[a-zA-Z0-9_]`.
+    const NAME: &str = "[a-zA-Z0-9_]{1,32}";
+
+    fn refused(client: &ZkVerifierRegistryClient, system: &str, id: u64, proof: &[u8]) -> bool {
+        let e = &client.env;
+        let res =
+            client.try_verify_proof(&Symbol::new(e, system), &id, &Bytes::from_slice(e, proof));
+        matches!(res, Err(Ok(Error::VerifierNotRegistered)))
+    }
+
+    /// Registers `system` with the always-accept mock.
+    fn register_accepting<'a>(e: &'a Env, system: &str) -> (ZkVerifierRegistryClient<'a>, Address) {
+        let (client, admin) = setup(e);
+        let verifier = e.register(MockVerifier, ());
+        client.register_verifier(&admin, &Symbol::new(e, system), &verifier);
+        (client, admin)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn a_fresh_registry_refuses_every_system(
+            system in NAME,
+            id in any::<u64>(),
+            proof in prop::collection::vec(any::<u8>(), 0..512),
+        ) {
+            let e = Env::default();
+            let (client, _admin) = setup(&e);
+            prop_assert!(refused(&client, &system, id, &proof));
+        }
+
+        #[test]
+        fn registering_one_system_leaves_every_other_name_refused(
+            registered in NAME,
+            others in prop::collection::vec(NAME, 1..8),
+            id in any::<u64>(),
+            tail in prop::collection::vec(any::<u8>(), 0..511),
+        ) {
+            let e = Env::default();
+            let (client, _admin) = register_accepting(&e, &registered);
+            // A proof the registered mock accepts (first byte 1)...
+            let proof = [&[1u8][..], &tail[..]].concat();
+            let sym = Symbol::new(&e, &registered);
+            prop_assert!(client.verify_proof(&sym, &id, &Bytes::from_slice(&e, &proof)));
+            // ...is still refused under every other name.
+            for other in others.iter().filter(|o| **o != registered) {
+                prop_assert!(refused(&client, other, id, &proof));
+            }
+        }
+
+        #[test]
+        fn a_deregistered_system_is_refused(
+            registered in NAME,
+            id in any::<u64>(),
+            tail in prop::collection::vec(any::<u8>(), 0..511),
+        ) {
+            let e = Env::default();
+            let (client, admin) = register_accepting(&e, &registered);
+            let proof = [&[1u8][..], &tail[..]].concat();
+            let sym = Symbol::new(&e, &registered);
+            prop_assert!(client.verify_proof(&sym, &id, &Bytes::from_slice(&e, &proof)));
+
+            client.deregister_verifier(&admin, &sym);
+            prop_assert!(refused(&client, &registered, id, &proof));
         }
     }
 }

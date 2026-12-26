@@ -16,6 +16,12 @@ export async function wellKnownPlugin(app: FastifyInstance) {
     return [
       `NETWORK_PASSPHRASE="${env.NETWORK_PASSPHRASE}"`,
       `WEB_AUTH_ENDPOINT="${webAuthEndpoint}"`,
+      ...(env.WEB_AUTH_CONTRACT_ID
+        ? [
+            `WEB_AUTH_FOR_CONTRACTS_ENDPOINT="${webAuthEndpoint}/contract"`,
+            `WEB_AUTH_CONTRACT_ID="${env.WEB_AUTH_CONTRACT_ID}"`,
+          ]
+        : []),
       `SIGNING_KEY="${sep10SigningKey}"`,
       `VERITY_ATTESTATION_SIGNING_KEY="${attestationSigningKey}"`,
     ].join("\n");

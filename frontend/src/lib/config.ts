@@ -26,6 +26,24 @@ export function isTestnetPassphrase(source: PassphraseSource = NETWORK_PASSPHRAS
   return resolvePassphrase(source) === TESTNET_PASSPHRASE;
 }
 
+/** The network's name for the header badge. */
+export function networkLabel(
+  source: PassphraseSource = NETWORK_PASSPHRASE
+): "Testnet" | "Mainnet" | "Custom network" {
+  const passphrase = resolvePassphrase(source);
+  if (passphrase === TESTNET_PASSPHRASE) return "Testnet";
+  if (passphrase === MAINNET_PASSPHRASE) return "Mainnet";
+  return "Custom network";
+}
+
+/** The network as it reads inside a sentence: "confirmed on testnet". */
+export function networkName(
+  source: PassphraseSource = NETWORK_PASSPHRASE
+): "testnet" | "mainnet" | "the network" {
+  const label = networkLabel(source);
+  return label === "Testnet" ? "testnet" : label === "Mainnet" ? "mainnet" : "the network";
+}
+
 /** Maps a Stellar network passphrase (or `/v1/config` object) to stellar.expert's network slug. */
 export function explorerNetwork(
   source: PassphraseSource = NETWORK_PASSPHRASE

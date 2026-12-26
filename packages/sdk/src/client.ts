@@ -2,6 +2,7 @@ import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
 import { canonicalHash, canonicalJson } from "./canonical.js";
 import { assertSafeChallenge, assertSubmitTransaction } from "./guards.js";
 import type { Attestation } from "./attestation.js";
+import type { ResolutionMethod } from "./types.js";
 
 export type SignerFn = (xdr: string, networkPassphrase: string) => Promise<string>;
 
@@ -78,7 +79,7 @@ export interface Submission {
   chain_submission_id: string | null;
   chain_tx_hash: string | null;
   finalize_tx_hash: string | null;
-  resolution_method: string | null;
+  resolution_method: ResolutionMethod | null;
   [key: string]: unknown;
 }
 
@@ -89,6 +90,65 @@ export interface SubmissionDetail {
   spot_checks: Array<Record<string, unknown>>;
   challenge: Record<string, unknown> | null;
   has_attestation: boolean;
+}
+
+/** A submission's proof record, from `GET /v1/submissions/:id/proof`.
+ *
+ * - `none`: no proof was stored for it. `reason` is the API's explanation
+ *   (on EscrowGate v1: proving is not active, so every verdict comes from
+ *   bonded re-execution).
+ * - `recorded`: the stored proof row. `verifiedOnchain` is what the record
+ *   says, null when it was never checked; nothing here re-verifies the proof. */
+export type ProofRecord =
+  | { kind: "none"; reason: string }
+  | {
+      kind: "recorded";
+      proofSystem: string | null;
+      verifierContract: string | null;
+      txHash: string | null;
+      verifiedOnchain: boolean | null;
+      provingTimeMs: number | null;
+      /** As the API sends it: a decimal string (Postgres numeric). */
+      cost: string | null;
+      /** ISO 8601. */
+      createdAt: string;
+    };
+
+const nullable = (v: unknown, type: "string" | "number" | "boolean") => v === null || typeof v === type;
+
+/** Parses either shape the proof route returns, for `submissionId`. Anything
+ * else, including a record for another submission, throws rather than being
+ * read as "no proof". */
+export function parseProofResponse(data: unknown, submissionId: string): ProofRecord {
+  const shown = () => JSON.stringify(data)?.slice(0, 200);
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error(`Unrecognised proof response for submission ${submissionId}: ${shown()}`);
+  }
+  const d = data as Record<string, unknown>;
+  if (d.available === false && typeof d.reason === "string") return { kind: "none", reason: d.reason };
+  const isRecord =
+    typeof d.submission_id === "string" &&
+    typeof d.created_at === "string" &&
+    nullable(d.proof_system, "string") &&
+    nullable(d.verifier_contract, "string") &&
+    nullable(d.tx_hash, "string") &&
+    nullable(d.verified_onchain, "boolean") &&
+    nullable(d.proving_time_ms, "number") &&
+    nullable(d.cost, "string");
+  if (!isRecord) throw new Error(`Unrecognised proof response for submission ${submissionId}: ${shown()}`);
+  if (d.submission_id !== submissionId) {
+    throw new Error(`Proof record is for submission ${String(d.submission_id)}, not ${submissionId}`);
+  }
+  return {
+    kind: "recorded",
+    proofSystem: d.proof_system as string | null,
+    verifierContract: d.verifier_contract as string | null,
+    txHash: d.tx_hash as string | null,
+    verifiedOnchain: d.verified_onchain as boolean | null,
+    provingTimeMs: d.proving_time_ms as number | null,
+    cost: d.cost as string | null,
+    createdAt: d.created_at as string,
+  };
 }
 
 export interface SubmissionResult {
@@ -290,5 +350,12 @@ export class VerityClient {
 
   public async getAttestation(id: string): Promise<Attestation> {
     return this.request<Attestation>(`/v1/submissions/${encodeURIComponent(id)}/attestation`);
+  }
+
+  /** The submission's proof record, or `{ kind: "none" }` with the API's
+   * reason. Needs no login. Throws on a response of neither shape. */
+  public async getProof(id: string): Promise<ProofRecord> {
+    const data = await this.request<unknown>(`/v1/submissions/${encodeURIComponent(id)}/proof`);
+    return parseProofResponse(data, id);
   }
 }

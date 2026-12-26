@@ -27,9 +27,10 @@ const MAX_OUTPUT_BYTES = 1_000_000;
  * ReplayInfrastructureError and is retried rather than voted on. */
 const WALL_CLOCK_MS = 20_000;
 
-const ENGINE_VERSION: string = createRequire(import.meta.url)("quickjs-emscripten/package.json").version;
-const { wasmBinary: INSTRUMENTED_WASM_BINARY, sha256: INSTRUMENTED_WASM_SHA256 } =
-  loadInstrumentedQuickJSWasm();
+export const ENGINE_VERSION: string = createRequire(import.meta.url)("quickjs-emscripten/package.json").version;
+const instrumented = loadInstrumentedQuickJSWasm();
+const INSTRUMENTED_WASM_BINARY = instrumented.wasmBinary;
+export const INSTRUMENTED_WASM_SHA256 = instrumented.sha256;
 export const REPLAY_ENGINE =
   `quickjs-emscripten@${ENGINE_VERSION} (wasm sandbox, worker-isolated, fuel=${LIMITS.fuel}, wasm=sha256:${INSTRUMENTED_WASM_SHA256})`;
 
@@ -72,7 +73,7 @@ function runInWorker(functionSource: string, inputJson: string): Promise<WorkerR
       WALL_CLOCK_MS
     );
     worker.once("message", (message: WorkerResult) => finish(message));
-    worker.once("error", (err) => finish({ kind: "host-error", reason: err.message }));
+    worker.once("error", (err) => finish({ kind: "host-error", reason: err instanceof Error ? err.message : String(err) }));
     worker.once("exit", (code) => finish({ kind: "host-error", reason: `sandbox worker exited with code ${code} before answering` }));
   });
 }

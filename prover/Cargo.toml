@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["core", "methods", "host"]
+
+[workspace.dependencies]
+risc0-build = "=3.0.8"
+risc0-zkvm = { version = "=3.2.0", default-features = false }
+
+[profile.release]
+debug = 1
+lto = true

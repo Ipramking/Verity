@@ -4,10 +4,19 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { WalletProvider } from "../components/wallet-provider";
 import { Nav } from "../components/layout/nav";
+import { isTestnetPassphrase } from "../lib/config";
+import { siteUrl } from "../lib/share-card";
+
+const DESCRIPTION = `Optimistic verification layer for Soroban escrow, backed by real Stellar${
+  isTestnetPassphrase() ? " testnet" : ""
+} re-execution consensus.`;
 
 export const metadata: Metadata = {
+  metadataBase: siteUrl(),
   title: { default: "Verity", template: "%s · Verity" },
-  description: "Optimistic verification layer for Soroban escrow, backed by real Stellar testnet re-execution consensus.",
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "Verity", title: "Verity", description: DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "Verity", description: DESCRIPTION },
 };
 
 const THEME_INIT_SCRIPT = `

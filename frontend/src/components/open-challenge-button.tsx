@@ -7,7 +7,7 @@ import { Button } from "./ui/button";
 import { LiveStatus } from "./live-status";
 import { openChallenge, relayChallenge, ActionTimeoutError } from "../lib/client-api";
 import { assertWalletNetwork, signXdr, WalletError, wrongNetworkMessage } from "../lib/wallet";
-import { explorerUrl } from "../lib/config";
+import { explorerUrl, networkName } from "../lib/config";
 import {
   amountFieldError,
   challengeWindowState,
@@ -18,6 +18,7 @@ import {
   trustlineNote,
 } from "../lib/format";
 import type { BondAsset } from "../lib/types";
+import { ExternalLink } from "@/components/ui/external-link";
 
 const POLL_EVERY_MS = 3000;
 const GIVE_UP_AFTER_MS = 60_000;
@@ -154,16 +155,14 @@ export function OpenChallengeButton({
         <p>
           {stalled
             ? "Still waiting for the indexer to record the challenge. Reload the page later, or check the transaction on stellar.expert."
-            : "Challenge transaction confirmed on testnet. Waiting for the indexer to record it…"}
+            : `Challenge transaction confirmed on ${networkName(networkPassphrase)}. Waiting for the indexer to record it…`}
         </p>
-        <a
+        <ExternalLink
           href={explorerUrl("tx", txHash, networkPassphrase)}
-          target="_blank"
-          rel="noreferrer"
           className="text-accent underline-offset-2 hover:underline"
         >
           View transaction on stellar.expert
-        </a>
+        </ExternalLink>
       </div>
     );
   }
@@ -210,7 +209,7 @@ export function OpenChallengeButton({
         : busy === "signing"
           ? "Awaiting signature in Freighter..."
           : busy === "relaying"
-            ? "Submitting to testnet..."
+            ? `Submitting to ${networkName(networkPassphrase)}...`
             : "Open challenge";
 
   return (
@@ -264,14 +263,12 @@ export function OpenChallengeButton({
           {outcomeUnknown && account && (
             <p className="text-xs">
               The transaction may still be on-chain. Check your account on stellar.expert:{" "}
-              <a
+              <ExternalLink
                 href={explorerUrl("account", account, networkPassphrase)}
-                target="_blank"
-                rel="noreferrer"
                 className="text-accent underline-offset-2 hover:underline"
               >
                 {account.slice(0, 6)}…{account.slice(-4)}
-              </a>
+              </ExternalLink>
             </p>
           )}
         </div>

@@ -33,7 +33,7 @@ function makeValidAttestation(): {
     claim: {
       task_type: "deterministic",
       verdict: "verified",
-      resolution_method: "quorum",
+      resolution_method: "reexecution_consensus",
       attestations: [],
     },
     submit_tx_hash: "a".repeat(64),

@@ -11,6 +11,7 @@ import {
   Operation,
   StrKey,
   TransactionBuilder,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 const GATE = StrKey.encodeContract(Buffer.alloc(32, 1));
@@ -29,10 +30,19 @@ Object.assign(process.env, {
   HOME_DOMAIN: "localhost",
 });
 
-const { parseGateCall, assertGateCall, assertSimulated, buildWithAccountCheck, checkNetwork, assertRpcNetwork } =
-  await import("./rpc.js");
+const {
+  parseGateCall,
+  assertGateCall,
+  assertSimulated,
+  buildWithAccountCheck,
+  checkNetwork,
+  assertRpcNetwork,
+  readFeeCharged,
+  server,
+} = await import("./rpc.js");
 const { contractErrorName } = await import("./actions.js");
 const { HttpError } = await import("../http-error.js");
+const { env } = await import("../config/env.js");
 
 function expectHttpError(
   fn: () => unknown,
@@ -599,5 +609,123 @@ describe("buildWithAccountCheck", () => {
         return true;
       }
     );
+  });
+});
+
+describe("readFeeCharged", () => {
+  // A testnet invocation that offered 10724611 stroops and was charged 627181.
+  const HASH = "c42e9311812507bbcee950164e2645ada1cb2ddd941989ecd81c5c33d9bf69ac";
+  const RESULT_XDR = "AAAAAAAJke0AAAAAAAAAAQAAAAAAAAAYAAAAACMDclURiQo2x+BhBnm3VnLg0L6jG9lAqGjT5v378796AAAAAA==";
+
+  /** Runs with getTransaction and console.warn replaced. */
+  async function read(getTransaction: (hash: string) => Promise<unknown>, timeoutMs?: number) {
+    const original = { getTransaction: server.getTransaction, warn: console.warn };
+    const warnings: string[] = [];
+    server.getTransaction = getTransaction as any;
+    console.warn = (message: string) => warnings.push(message);
+    try {
+      return { fee: await readFeeCharged(HASH, timeoutMs), warnings };
+    } finally {
+      server.getTransaction = original.getTransaction;
+      console.warn = original.warn;
+    }
+  }
+
+  it("reads the fee charged from a recorded result", async () => {
+    const asked: string[] = [];
+    const { fee, warnings } = await read(async (hash) => {
+      asked.push(hash);
+      return { status: "SUCCESS", resultXdr: xdr.TransactionResult.fromXDR(RESULT_XDR, "base64") };
+    });
+    assert.equal(fee, 627181n);
+    assert.deepEqual(asked, [HASH]);
+    assert.deepEqual(warnings, []);
+  });
+
+  const failures: Array<[string, () => Promise<unknown>, RegExp]> = [
+    ["the RPC fails", () => Promise.reject(new Error("ECONNREFUSED")), /ECONNREFUSED/],
+    ["the transaction is unknown", async () => ({ status: "NOT_FOUND" }), /does not have it/],
+    ["the RPC never answers", () => new Promise(() => {}), /no answer within 20 ms/],
+  ];
+  for (const [name, getTransaction, reason] of failures) {
+    it(`warns and gives null when ${name}`, async () => {
+      const { fee, warnings } = await read(getTransaction, 20);
+      assert.equal(fee, null);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], reason);
+      assert.ok(warnings[0].includes(HASH));
+    });
+  }
+});
+
+describe("assertGateCall for a contract account", () => {
+  const sponsor = Keypair.random();
+  const account = StrKey.encodeContract(Buffer.alloc(32, 7));
+  const other = StrKey.encodeContract(Buffer.alloc(32, 8));
+
+  const call = (fn: string, actor: string) =>
+    new xdr.InvokeContractArgs({
+      contractAddress: new Address(env.ESCROW_GATE_CONTRACT_ID).toScAddress(),
+      functionName: fn,
+      args: [new Address(actor).toScVal()],
+    });
+
+  const entry = (signer: string, invocation: xdr.InvokeContractArgs) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: new Address(signer).toScAddress(),
+          nonce: 1n,
+          signatureExpirationLedger: 10,
+          signature: xdr.ScVal.scvVoid(),
+        })
+      ),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(invocation),
+        subInvocations: [],
+      }),
+    });
+
+  const tx = (auth: xdr.SorobanAuthorizationEntry[], source = sponsor, actor = account) =>
+    buildTx(source, [
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(call("submit", actor)),
+        auth,
+      }),
+    ]).toXDR();
+
+  const relay = (signedXdr: string, allowContract = true) =>
+    assertGateCall(signedXdr, { account, fns: ["submit"], allowContract });
+
+  it("accepts a call the account authorized and another account pays for", () => {
+    assert.equal(relay(tx([entry(account, call("submit", account))])).source, sponsor.publicKey());
+  });
+
+  it("rejects an authorization entry for another address", () => {
+    expectHttpError(() => relay(tx([entry(other, call("submit", account))])), 403, "the authorization entry is not the authenticated account's");
+  });
+
+  it("rejects an authorization entry for a different call", () => {
+    expectHttpError(() => relay(tx([entry(account, call("open_challenge", account))])), 403, "the authorization entry is for a different call");
+  });
+
+  it("rejects a call acting for another address", () => {
+    expectHttpError(() => relay(tx([entry(account, call("submit", other))], sponsor, other)), 403, "transaction must act for the authenticated account");
+  });
+
+  it("rejects a missing or an extra authorization entry", () => {
+    const mine = entry(account, call("submit", account));
+    for (const auth of [[], [mine, entry(other, call("submit", account))]]) {
+      expectHttpError(() => relay(tx(auth)), 403, "transaction must carry one authorization entry, the contract account's");
+    }
+  });
+
+  it("rejects a transaction the backend's own key would pay for", () => {
+    const keeper = Keypair.fromSecret(env.KEEPER_SECRET_KEY);
+    expectHttpError(() => relay(tx([entry(account, call("submit", account))], keeper)), 400, "the backend's own account cannot pay the fees of a user's transaction");
+  });
+
+  it("is off unless the endpoint allows contract accounts", () => {
+    expectHttpError(() => relay(tx([entry(account, call("submit", account))]), false), 403, "transaction must be sent by, and act for, the authenticated account");
   });
 });

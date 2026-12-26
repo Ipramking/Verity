@@ -19,3 +19,8 @@ export async function getGateConfig(): Promise<ConfigRecord> {
   cached = { at: Date.now(), config };
   return config;
 }
+
+/** Drops the cached configuration, for when the chain says it changed. */
+export function invalidateGateConfig(): void {
+  cached = null;
+}

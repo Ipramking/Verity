@@ -21,6 +21,7 @@ Pages live under `src/app`:
 - `/challenges`: Challenge and dispute dashboard
 - `/reports`: Verification rates (live counts by marketplace, task type and status, plus the slash count)
 - `/taxonomy`: Verification taxonomy and classification reference
+- `/glossary`: Plain-language definitions of the dashboard's terms, each with an anchor (`/glossary#challenge-window`); its numbers come from `/v1/config`
 
 ## Running it
 
@@ -46,11 +47,12 @@ pnpm --filter @verity/frontend start
 
 ## Environment variables
 
-The frontend reads two application-specific environment variables, plus standard `NODE_ENV`. Check with `grep -rn "process.env" frontend/src` to verify that no other environment variables are accessed.
+The frontend reads three application-specific environment variables, plus standard `NODE_ENV`. Check with `grep -rn "process.env" frontend/src` to verify that no other environment variables are accessed.
 
 | Variable | Scope & Timing | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `BACKEND_URL` | Runtime (server-side only) | `http://127.0.0.1:3001` | Base URL of the Verity backend API. Read in `src/lib/config.ts`. Defaults to `http://127.0.0.1:3001` (uses `127.0.0.1` instead of `localhost` because Node resolves `localhost` to IPv6 `::1` first while the backend only binds IPv4). In `docker-compose.yml`, this is configured as `http://backend:3001`. |
+| `SITE_URL` | Runtime (server-side only) | *(unset)* | This dashboard's own public address, such as `https://verity.example`. Used for the image in link previews (`src/lib/share-card.ts`). When it is unset, or not an `http(s)` URL, previews carry a title and description but no image. |
 | `NEXT_PUBLIC_NETWORK_PASSPHRASE` | Build time (inlined into client bundle) | `"Test SDF Network ; September 2015"` | Stellar network passphrase used by Freighter wallet signing. Next.js inlines `NEXT_PUBLIC_*` values into the client JavaScript bundle at build time. Declared as an `ARG` in `frontend/Dockerfile` and passed as `NETWORK_PASSPHRASE` during compose builds. Changing this for a container requires an image rebuild, not just a restart. |
 | `NODE_ENV` | Runtime / Build time | `"development"` / `"production"` | Controls framework optimizations and determines whether the session cookie uses `secure: true` in `src/app/api/auth/route.ts`. |
 

@@ -13,7 +13,8 @@ import {
 } from "./mappers.js";
 
 describe("escrowRefBytes", () => {
-  // example-marketplace-escrow's escrow_ref_for(7): the id, big-endian, in the last 8 bytes.
+  // Any 32-byte escrow_ref: the mapper only passes the bytes through. (The
+  // marketplace's real refs are a hash of its address and the escrow id.)
   const forEscrow7 = "00".repeat(31) + "07";
 
   it("passes 32 bytes of hex through, with or without 0x and in either case", () => {

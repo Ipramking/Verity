@@ -63,11 +63,16 @@ export const envSchema = z.object({
   ESCROW_GATE_CONTRACT_ID: contractId,
   ZK_VERIFIER_REGISTRY_CONTRACT_ID: contractId,
   BOND_ASSET_CONTRACT_ID: contractId,
+  // The second, proof-settling gate and the RISC Zero verifier it calls.
+  ESCROW_GATE_V2_CONTRACT_ID: contractId.optional(),
+  RISC0_VERIFIER_CONTRACT_ID: contractId.optional(),
   DATABASE_URL: databaseUrl,
   KEEPER_SECRET_KEY: secretSeed,
   // Signs SEP-10 challenges. Defaults to the keeper key; give it its own so
   // the key that moves funds is not also the one answering every login.
   SEP10_SIGNING_SECRET: secretSeed.optional(),
+  // The SEP-45 web-auth contract. Unset turns contract-account sign-in off.
+  WEB_AUTH_CONTRACT_ID: contractId.optional(),
   // Signs verdict attestations. Defaults to the keeper key; give it its own so
   // rotating the fund-moving key does not change every future attestation's attestor.
   ATTESTATION_SIGNING_SECRET: secretSeed.optional(),
@@ -130,7 +135,15 @@ export const preprocessedSchema = z.preprocess((val) => {
     }
   }
   return out;
-}, envSchema);
+}, envSchema.superRefine((env, ctx) => {
+  if (env.RISC0_VERIFIER_CONTRACT_ID && !env.ESCROW_GATE_V2_CONTRACT_ID) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["RISC0_VERIFIER_CONTRACT_ID"],
+      message: "RISC0_VERIFIER_CONTRACT_ID is set without ESCROW_GATE_V2_CONTRACT_ID",
+    });
+  }
+}));
 
 const parsed = preprocessedSchema.safeParse(process.env);
 if (!parsed.success) {

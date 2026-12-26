@@ -135,6 +135,39 @@ export function verifySep10Challenge(
   return tx;
 }
 
+/** A login reply as JSON. A proxy or captive portal can answer with an HTML
+ * page, so say which request failed and with what status. */
+async function readJson<T>(res: Response, what: string): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`${what}: HTTP ${res.status} (response was not JSON)`);
+  }
+}
+
+/**
+ * The two requests of a SEP-10 login. `sign` gets the challenge XDR and
+ * returns it signed; it must throw on a challenge it does not trust.
+ */
+export async function requestSep10Token(
+  backendUrl: string,
+  account: string,
+  sign: (challengeXdr: string) => Promise<string>
+): Promise<string> {
+  const challengeRes = await fetch(`${backendUrl}/auth?account=${account}`);
+  if (!challengeRes.ok) throw new Error(`SEP-10 challenge request failed: HTTP ${challengeRes.status}`);
+  const { transaction } = await readJson<{ transaction: string }>(challengeRes, "SEP-10 challenge request failed");
+  const verifyRes = await fetch(`${backendUrl}/auth`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ transaction: await sign(transaction) }),
+  });
+  const body = await readJson<{ token?: string; error?: string }>(verifyRes, "SEP-10 login failed");
+  if (!body.token) throw new Error(`SEP-10 login failed: ${body.error ?? verifyRes.status}`);
+  return body.token;
+}
+
 /**
  * True when BACKEND_URL is plain http to a public host: a challenge fetched
  * over it can be swapped by anyone on the path, and the worker would hand

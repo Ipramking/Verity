@@ -13,6 +13,8 @@ const serverKeypair: Keypair = env.SEP10_SIGNING_SECRET
   ? Keypair.fromSecret(env.SEP10_SIGNING_SECRET)
   : keeperKeypair;
 export const sep10SigningKey = serverKeypair.publicKey();
+/** Also signs the server's side of SEP-45 challenges. */
+export const sep10Keypair = serverKeypair;
 
 export function buildChallenge(clientAccountId: string, homeDomain: string) {
   return WebAuth.buildChallengeTx(
@@ -166,7 +168,7 @@ export function verifyJwt(token: string): { sub: string } {
     throw new Error("JWT payload is not an object");
   }
   const { sub } = payload;
-  if (typeof sub !== "string" || !StrKey.isValidEd25519PublicKey(sub)) {
+  if (typeof sub !== "string" || !(StrKey.isValidEd25519PublicKey(sub) || StrKey.isValidContract(sub))) {
     throw new Error("JWT subject is not a Stellar account");
   }
   return { sub };

@@ -194,16 +194,13 @@ export interface Artifact {
   content_base64: string;
 }
 
-export interface ProofStatus {
-  available: boolean;
-  phase?: number;
-  reason?: string;
-}
-
 export interface TaxonomyEntry {
   type: TaskType;
   verification_method: string;
   description: string;
+  /** How a dispute over this kind of work can be settled. Absent before taxonomy version 2. */
+  dispute_resolution?: string[];
+  dispute_resolution_note?: string;
 }
 
 export interface Taxonomy {

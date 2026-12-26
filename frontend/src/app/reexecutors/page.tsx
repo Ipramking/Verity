@@ -4,10 +4,12 @@ import { backendGet } from "../../lib/server-api";
 import type { GateConfig, Reexecutor } from "../../lib/types";
 import { Card, CardBody } from "../../components/ui/card";
 import { buttonClasses } from "../../components/ui/button";
+import { ScrollRegion } from "../../components/ui/scroll-region";
 import { ReexecutorStatus } from "../../components/reexecutor-status";
 import { Pager, PAGE_SIZE, parsePage } from "../../components/pager";
+import { RelativeTime } from "../../components/relative-time";
 import { cn } from "../../lib/utils";
-import { formatRelativeTime, formatUnits, resolveBondAsset, truncateMiddle } from "../../lib/format";
+import { formatUnits, resolveBondAsset, truncateMiddle } from "../../lib/format";
 
 export const metadata: Metadata = { title: "Re-executors" };
 
@@ -76,44 +78,46 @@ export default async function ReexecutorsPage({
         </Card>
       ) : (
         <Card>
-          <CardBody className="overflow-x-auto p-0">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-text-tertiary">
-                  <th scope="col" className="px-5 py-3 font-medium">Account</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-5 py-3 text-right font-medium">Stake</th>
-                  <th scope="col" className="px-5 py-3 text-right font-medium">Votes</th>
-                  <th scope="col" className="px-5 py-3 text-right font-medium">Missed</th>
-                  <th scope="col" className="px-5 py-3 text-right font-medium">Slashed</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Joined</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {reexecutors.map((r) => (
-                  <tr key={r.id}>
-                    <td className="px-5 py-3">
-                      <Link
-                        href={`/reexecutors/${r.id}`}
-                        className="font-mono text-xs text-accent underline-offset-2 hover:underline"
-                      >
-                        {truncateMiddle(r.stellar_account, 6, 6)}
-                      </Link>
-                    </td>
-                    <td className="px-5 py-3">
-                      <ReexecutorStatus reexecutor={r} allowlist={config.reexecutor_allowlist} />
-                    </td>
-                    <td className="px-5 py-3 text-right font-mono">
-                      {formatUnits(r.stake_amount, asset.decimals, asset.symbol)}
-                    </td>
-                    <td className="px-5 py-3 text-right font-mono">{r.stats.attested}</td>
-                    <td className="px-5 py-3 text-right font-mono">{r.stats.missed}</td>
-                    <td className="px-5 py-3 text-right font-mono">{r.slashed_count}</td>
-                    <td className="px-5 py-3 text-text-tertiary">{formatRelativeTime(r.joined_at)}</td>
+          <CardBody className="p-0">
+            <ScrollRegion label="Re-executor table" className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-text-tertiary">
+                    <th scope="col" className="px-5 py-3 font-medium">Account</th>
+                    <th scope="col" className="px-5 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-5 py-3 text-right font-medium">Stake</th>
+                    <th scope="col" className="px-5 py-3 text-right font-medium">Votes</th>
+                    <th scope="col" className="px-5 py-3 text-right font-medium">Missed</th>
+                    <th scope="col" className="px-5 py-3 text-right font-medium">Slashed</th>
+                    <th scope="col" className="px-5 py-3 font-medium">Joined</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {reexecutors.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-5 py-3">
+                        <Link
+                          href={`/reexecutors/${r.id}`}
+                          className="font-mono text-xs text-accent underline-offset-2 hover:underline"
+                        >
+                          {truncateMiddle(r.stellar_account, 6, 6)}
+                        </Link>
+                      </td>
+                      <td className="px-5 py-3">
+                        <ReexecutorStatus reexecutor={r} allowlist={config.reexecutor_allowlist} />
+                      </td>
+                      <td className="px-5 py-3 text-right font-mono">
+                        {formatUnits(r.stake_amount, asset.decimals, asset.symbol)}
+                      </td>
+                      <td className="px-5 py-3 text-right font-mono">{r.stats.attested}</td>
+                      <td className="px-5 py-3 text-right font-mono">{r.stats.missed}</td>
+                      <td className="px-5 py-3 text-right font-mono">{r.slashed_count}</td>
+                      <td className="px-5 py-3 text-text-tertiary"><RelativeTime iso={r.joined_at} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </ScrollRegion>
           </CardBody>
         </Card>
       )}

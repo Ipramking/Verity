@@ -275,3 +275,79 @@ test("an API error carries the status and body", async (t) => {
   serve(t, () => Response.json({ error: "not found" }, { status: 404 }));
   await assert.rejects(client().getSubmission("x"), /404 on \/v1\/submissions\/x: \{"error":"not found"\}/);
 });
+
+/** A stored zk_proof row, as GET /v1/submissions/:id/proof returns it. */
+const proofRow = (patch: Record<string, unknown> = {}) => ({
+  id: "22222222-2222-4222-8222-222222222222",
+  submission_id: row().id,
+  proof_system: "groth16",
+  verifier_contract: StrKey.encodeContract(Buffer.alloc(32, 3)),
+  proof_blob_ref: "ab".repeat(32),
+  verified_onchain: true,
+  tx_hash: "cd".repeat(32),
+  cost: "1234567",
+  proving_time_ms: 81_000,
+  created_at: "2026-12-01T10:00:00.000Z",
+  ...patch,
+});
+
+test("getProof reads a stored proof record", async (t) => {
+  const calls = serve(t, () => proofRow());
+  const proof = await client().getProof(row().id);
+  assert.deepEqual(proof, {
+    kind: "recorded",
+    proofSystem: "groth16",
+    verifierContract: proofRow().verifier_contract,
+    txHash: "cd".repeat(32),
+    verifiedOnchain: true,
+    provingTimeMs: 81_000,
+    cost: "1234567",
+    createdAt: "2026-12-01T10:00:00.000Z",
+  });
+  assert.equal(calls.at(-1)!.path, `/v1/submissions/${row().id}/proof`);
+  assert.equal(calls.at(-1)!.authorization, undefined, "no login is needed");
+});
+
+test("getProof keeps null fields of a record that was never checked", async (t) => {
+  serve(t, () => proofRow({ verified_onchain: null, tx_hash: null, cost: null, proving_time_ms: null }));
+  const proof = await client().getProof(row().id);
+  assert.equal(proof.kind, "recorded");
+  if (proof.kind === "recorded") {
+    assert.equal(proof.verifiedOnchain, null);
+    assert.equal(proof.txHash, null);
+  }
+});
+
+test("getProof returns none with the API's reason when no proof is stored", async (t) => {
+  serve(t, () => ({ available: false, phase: 1, reason: "ZK proving is not active in Phase 1." }));
+  assert.deepEqual(await client().getProof(row().id), {
+    kind: "none",
+    reason: "ZK proving is not active in Phase 1.",
+  });
+});
+
+test("getProof throws on a response of neither shape", async (t) => {
+  for (const garbage of [
+    [],
+    "proof",
+    { available: true },
+    { available: false },
+    proofRow({ verified_onchain: "yes" }),
+    proofRow({ created_at: undefined }),
+    proofRow({ proving_time_ms: "81000" }),
+  ]) {
+    serve(t, () => garbage);
+    await assert.rejects(client().getProof(row().id), /Unrecognised proof response/, JSON.stringify(garbage));
+    t.mock.restoreAll();
+  }
+});
+
+test("getProof refuses a record for another submission", async (t) => {
+  serve(t, () => proofRow({ submission_id: "33333333-3333-4333-8333-333333333333" }));
+  await assert.rejects(client().getProof(row().id), /is for submission 33333333/);
+});
+
+test("getProof surfaces a 404 for an unknown submission", async (t) => {
+  serve(t, () => Response.json({ error: "not found" }, { status: 404 }));
+  await assert.rejects(client().getProof(row().id), /404 on \/v1\/submissions\/.*\/proof/);
+});

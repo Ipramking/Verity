@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { Button } from "../components/ui/button";
+import { isTestnetPassphrase } from "../lib/config";
 
 /** Shown when a page could not be rendered — in practice, when the Verity
  * backend or the chain it reads is not answering. Nothing on these pages is
@@ -23,8 +24,8 @@ export default function RouteError({
       <p className="font-mono text-xs uppercase tracking-wider text-status-slashed">Could not load</p>
       <h1 className="mt-3 text-2xl font-semibold tracking-tight">This page did not load</h1>
       <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-        Verity shows live data from its backend and the Stellar testnet, and one of them did not
-        answer. Your funds and anything already on-chain are unaffected. This usually clears up in
+        Verity shows live data from its backend and the Stellar {isTestnetPassphrase() ? "testnet" : "network"},
+        and one of them did not answer. Your funds and anything already on-chain are unaffected. This usually clears up in
         a few seconds.
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-4">

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { canonicalJson, canonicalHash } from "./canonical.js";
 
 test("canonicalJson sorts keys recursively and preserves array element order", () => {
@@ -82,5 +83,17 @@ test("canonicalHash matches independently computed golden SHA-256 digests", () =
   for (const { input, expectedJson, expectedHash } of goldenVectors) {
     assert.equal(canonicalJson(input), expectedJson);
     assert.equal(canonicalHash(input), expectedHash);
+  }
+});
+
+test("canonicalJson and canonicalHash match the vectors shared with the prover", () => {
+  const file = new URL("../../../prover/core/tests/canonical_vectors.json", import.meta.url);
+  const { vectors } = JSON.parse(readFileSync(file, "utf8")) as {
+    vectors: Array<{ value: unknown; canonical: string; sha256: string }>;
+  };
+  assert.ok(vectors.length >= 8);
+  for (const { value, canonical, sha256 } of vectors) {
+    assert.equal(canonicalJson(value), canonical);
+    assert.equal(canonicalHash(value), sha256);
   }
 });

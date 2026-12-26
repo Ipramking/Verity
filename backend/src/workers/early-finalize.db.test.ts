@@ -65,7 +65,7 @@ test("a finalize that hangs does not stop later events being processed", { ...db
   indexerChain.finalizeOnChain = async (id) => {
     finalized.push(id);
     await hung;
-    return { status: "verified", txHash: "finalize_tx" };
+    return { status: "verified", txHash: "finalize_tx", feeStroops: 627181n };
   };
   const events = [vote(1, 1n, rex.stellar_account), vote(2, 2n, rex.stellar_account)];
   server.getEvents = (async () => ({ events, cursor: events[1].id, latestLedger: 200 })) as any;
@@ -84,6 +84,10 @@ test("a finalize that hangs does not stop later events being processed", { ...db
 
   finishFinalize();
   assert.deepEqual(await waitForInFlightFinalizes(60_000), []);
-  const row = await db.selectFrom("submission").select("status").where("id", "=", first.id).executeTakeFirstOrThrow();
-  assert.equal(row.status, "verified");
+  const row = await db
+    .selectFrom("submission")
+    .select(["status", "finalize_fee_stroops"])
+    .where("id", "=", first.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row, { status: "verified", finalize_fee_stroops: "627181" });
 });

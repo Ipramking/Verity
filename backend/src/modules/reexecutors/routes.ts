@@ -147,7 +147,7 @@ export async function reexecutorsRoutes(app: FastifyInstance) {
         // relay step (and the indexer) fill in the real on-chain amount.
         // Until then the row is not listed.
         stake_amount: "0",
-        stake_asset: "native",
+        stake_asset: env.BOND_ASSET_CONTRACT_ID,
       })
       .onConflict((oc) => oc.column("stellar_account").doNothing())
       .execute();
@@ -196,7 +196,7 @@ export async function reexecutorsRoutes(app: FastifyInstance) {
     }
     const row = await db
       .insertInto("reexecutor")
-      .values({ stellar_account: account, stake_asset: "native", ...onChain })
+      .values({ stellar_account: account, stake_asset: env.BOND_ASSET_CONTRACT_ID, ...onChain })
       .onConflict((oc) => oc.column("stellar_account").doUpdateSet(onChain))
       .returningAll()
       .executeTakeFirstOrThrow();

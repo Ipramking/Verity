@@ -1,0 +1,6 @@
+/target
+/artifacts
+/coverage
+# Inputs the fuzzer finds have no extension; only the *.json seeds are committed.
+/corpus/*/*
+!/corpus/*/*.json

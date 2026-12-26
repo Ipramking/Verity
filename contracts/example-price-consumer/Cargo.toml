@@ -1,0 +1,25 @@
+[package]
+name = "example-price-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+verity-common = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+# The tests post prices from a real EscrowGate v2. It must stay out of
+# [dependencies]: linking the crate into this contract would pull the gate's
+# entrypoints into its wasm.
+escrow-gate-v2 = { path = "../escrow-gate-v2", features = ["testutils"] }
+zk-verifier-registry = { path = "../zk-verifier-registry", features = ["testutils"] }
+# Reads the prover's shared vectors.
+serde_json = "1"
+
+[features]
+testutils = ["soroban-sdk/testutils"]

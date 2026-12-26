@@ -27,8 +27,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: contracts
+      # soroban-sdk 30 refuses to build wasm with plain cargo: it needs stellar-cli 30 or newer.
+      - name: Install stellar-cli
+        run: |
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+          stellar --version
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo build --locked --release --target wasm32v1-none -p escrow-gate -p zk-verifier-registry
+      - run: stellar contract build --locked
       - run: cargo test --locked
 
   typescript:
@@ -59,6 +64,28 @@ jobs:
           echo "$output"
           echo "$output" | grep -q "Invalid environment configuration"
 
+  dashboard-e2e:
+    name: Dashboard in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter escrow-gate --filter zk-verifier-registry --filter @verity/sdk build
+      - run: pnpm --filter @verity/frontend exec playwright install --with-deps chromium
+      - run: pnpm --filter @verity/frontend test:e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dashboard-screenshots
+          path: frontend/playwright-report
+          retention-days: 7
+
   images:
     name: Container images build
     runs-on: ubuntu-latest
@@ -80,10 +107,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: contracts
-      # Pinned stellar-cli release (25.2.0); bump together with deliberate contract bindings regeneration.
+      # Pinned stellar-cli release (30.1.0), the same in every job; bump together with deliberate contract bindings regeneration.
       - name: Install stellar-cli
         run: |
-          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v25.2.0/stellar-cli-25.2.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
           stellar --version
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -141,7 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run shellcheck
-        run: shellcheck -x scripts/approve_reexecutor.sh scripts/bootstrap_reexecutors.sh scripts/check_migrations.sh scripts/deploy_testnet.sh scripts/dev.sh scripts/export_interfaces.sh scripts/generate_bindings.sh scripts/smoke.sh
+        run: shellcheck -x scripts/*.sh
 
   compose-config:
     name: Docker Compose config validation
@@ -235,7 +262,7 @@ jobs:
           docker compose logs --no-color | tee -a compose.log
       - name: Upload compose logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: compose-logs
           path: compose.log

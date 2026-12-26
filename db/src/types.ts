@@ -52,14 +52,22 @@ export interface SubmissionTable {
   settled_at: Timestamp | null;
   resolution_method: SubmissionResolutionMethod | null;
   finalize_tx_hash: string | null;
+  /** Fee the keeper paid for `finalize_tx_hash`. Null when it did not send it, or the fee could not be read. */
+  finalize_fee_stroops: string | null;
   escrow_value: string | null;
   min_challenger_bond: string | null;
   /** When a retrieval submission was escalated to a full replay quorum (mismatch, challenge, or agent flagged). */
   full_replay_requested_at: Timestamp | null;
   /** Last time the relay endpoint broadcast this draft's signed transaction. */
   relay_started_at: Timestamp | null;
+  /** The contract call the draft was built for, as base64 XDR. */
+  chain_invocation_xdr: string | null;
   /** Hash of the submit transaction's ledger; part of the assignment seed. */
   assignment_entropy: string | null;
+  /** EscrowGate that `chain_submission_id` belongs to: ids restart at 0 for every gate. */
+  gate_contract_id: string | null;
+  /** RISC Zero image ID (64 hex characters) of the program committed at submit(). */
+  image_id: string | null;
   created_at: GeneratedTimestamp;
   updated_at: GeneratedTimestamp;
 }
@@ -98,6 +106,8 @@ export interface ReplayTable {
   tx_hash: string | null;
   slash_tx_hash: string | null;
   lock_released_at: Timestamp | null;
+  /** Fee the keeper paid to release this vote's stake lock. */
+  lock_release_fee_stroops: string | null;
   assigned_at: GeneratedTimestamp;
   executed_at: Timestamp | null;
 }
@@ -134,6 +144,9 @@ export interface ChallengeTable {
   chain_tx_hash: string | null;
 }
 
+export type ZkProofStatus = "received" | "submitted" | "verified" | "rejected";
+
+/** The proof that settled a submission's dispute; at most one per submission. */
 export interface ZkProofTable {
   id: Generated<string>;
   submission_id: string;
@@ -144,7 +157,19 @@ export interface ZkProofTable {
   tx_hash: string | null;
   cost: string | null;
   proving_time_ms: number | null;
+  image_id: string | null;
+  /** Artifact ref of the raw journal bytes. */
+  journal_ref: string | null;
+  journal_sha256: string | null;
+  /** Artifact ref of the raw seal bytes. */
+  seal_ref: string | null;
+  proven_input_hash: string | null;
+  proven_output_hash: string | null;
+  status: ZkProofStatus | null;
+  verify_cpu_instructions: ColumnType<string | null, string | number | bigint | null | undefined, string | number | bigint | null>;
+  fee_stroops: string | null;
   created_at: GeneratedTimestamp;
+  updated_at: GeneratedTimestamp;
 }
 
 export interface AttestationExportTable {
@@ -164,6 +189,25 @@ export interface SlashingEventTable {
   reason: string;
   tx_hash: string | null;
   created_at: GeneratedTimestamp;
+}
+
+export type PayoutKind =
+  | "bond_to_agent"
+  | "bond_to_challenger"
+  | "bond_to_treasury"
+  | "slash_to_challenger"
+  | "slash_to_treasury"
+  | "voter_reward";
+
+export interface SubmissionPayoutTable {
+  id: Generated<string>;
+  submission_id: string;
+  kind: PayoutKind;
+  /** Null for the treasury. */
+  recipient: string | null;
+  amount: string;
+  tx_hash: string;
+  ledger_closed_at: Timestamp;
 }
 
 export type ArtifactKind = "input" | "function" | "output" | "request_spec";
@@ -211,7 +255,18 @@ export interface ChainCursorTable {
   updated_at: GeneratedTimestamp;
 }
 
+/** An unanswered SEP-45 challenge. */
+export interface Sep45ChallengeTable {
+  nonce: string;
+  account: string;
+  server_entry_xdr: string;
+  valid_until_ledger: number;
+  expires_at: Timestamp;
+  created_at: Generated<Timestamp>;
+}
+
 export interface Database {
+  sep45_challenge: Sep45ChallengeTable;
   marketplace: MarketplaceTable;
   submission: SubmissionTable;
   reexecutor: ReexecutorTable;
@@ -221,6 +276,7 @@ export interface Database {
   zk_proof: ZkProofTable;
   attestation_export: AttestationExportTable;
   slashing_event: SlashingEventTable;
+  submission_payout: SubmissionPayoutTable;
   submission_artifact: SubmissionArtifactTable;
   webhook_subscription: WebhookSubscriptionTable;
   webhook_delivery: WebhookDeliveryTable;

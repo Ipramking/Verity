@@ -17,8 +17,9 @@ export interface VerdictDescription {
  *  - a bonded re-execution consensus (economic, not cryptographic);
  *  - a window that simply elapsed — the work was never replayed to quorum,
  *    so it is not shown in the same green as work that was;
- *  - a ZK proof (Phase 2; the contract accepts none today, so this cannot
- *    occur, but the label follows the real field rather than assuming).
+ *  - a proof that the work was re-run. The v1 EscrowGate accepts no proofs,
+ *    so it never produces this method; a v2 deployment produces it only after
+ *    the contract has verified a proof in the same transaction.
  */
 export function describeVerdict(
   status: SubmissionStatus,
@@ -64,7 +65,15 @@ export function describeVerdict(
   }
   const label = status === "verified" ? "Verified" : "Slashed";
   const tone: VerdictTone = status === "verified" ? "verified" : "slashed";
-  if (method === "zk_proof") return { label, tone, mechanism: "Cryptographic ZK proof", short: "ZK proof" };
+  if (method === "zk_proof") {
+    return {
+      label,
+      tone,
+      mechanism:
+        "Settled by a proof that the work was re-run, checked on-chain. The proof covers the computation, not the input data.",
+      short: "Proven on dispute",
+    };
+  }
   if (method === "reexecution_consensus") {
     return {
       label,

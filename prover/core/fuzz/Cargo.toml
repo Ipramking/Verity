@@ -1,0 +1,31 @@
+[package]
+name = "verity-prover-core-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+serde_json = "1.0"
+verity-prover-core = { path = ".." }
+
+# Needs nightly, so it is not a member of prover/Cargo.toml.
+[workspace]
+
+[[bin]]
+name = "parse_and_value"
+path = "fuzz_targets/parse_and_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "structured_input"
+path = "fuzz_targets/structured_input.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,19 @@
+[package]
+name = "valuation"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std"] }
+sha2 = "0.10"
+verity-prover-core = { path = "../../core" }
+
+# RISC Zero's build of sha2, which uses the zkVM's sha256 accelerator. Without it
+# every hash is proven as ordinary instructions. The tag must match the sha2
+# version in Cargo.lock, or cargo silently falls back to the unpatched crate.
+[patch.crates-io]
+sha2 = { git = "https://github.com/risc0/RustCrypto-hashes", tag = "sha2-v0.10.9-risczero.0" }

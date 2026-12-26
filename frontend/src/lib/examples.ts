@@ -54,6 +54,14 @@ export const EXAMPLE_LIST: readonly SubmissionExample[] = [
   EXAMPLES.deterministicWrong,
 ];
 
+/** The note to show for a filled example. The notes are written for testnet. */
+export function exampleNote(example: SubmissionExample, onTestnet: boolean): string {
+  if (onTestnet) return example.note;
+  return example.note
+    .replace("Real testnet submission", "Real submission")
+    .replace("locked testnet bond", "locked bond");
+}
+
 /** Generates a unique-looking escrow reference for a filled example, e.g. `demo-a3f90c`. */
 export function generateExampleEscrowRef(): string {
   const bytes = new Uint8Array(3);

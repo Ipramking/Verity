@@ -1,4 +1,4 @@
-import { Address, FeeBumpTransaction, rpc, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, FeeBumpTransaction, Keypair, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { env } from "../config/env.js";
 import { HttpError } from "../http-error.js";
 import { contractErrorName } from "./actions.js";
@@ -50,6 +50,31 @@ export async function assertRpcNetwork(deps: {
   if (problem) throw new Error(problem);
 }
 
+const FEE_READ_TIMEOUT_MS = 5_000;
+
+/** The fee a confirmed transaction was charged, in stroops: `feeCharged` of
+ * its TransactionResult, a bigint in stellar-sdk 17. This is what was paid,
+ * not the maximum the transaction offered. The fee is only bookkeeping, so
+ * this never throws: null, with a warning, when it cannot be read. */
+export async function readFeeCharged(txHash: string, timeoutMs = FEE_READ_TIMEOUT_MS): Promise<bigint | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const got = await Promise.race([
+      server.getTransaction(txHash),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`no answer within ${timeoutMs} ms`)), timeoutMs);
+      }),
+    ]);
+    if (got.status === rpc.Api.GetTransactionStatus.NOT_FOUND) throw new Error("the RPC does not have it");
+    return got.resultXdr.feeCharged;
+  } catch (err) {
+    console.warn(`could not read the fee of transaction ${txHash}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface GateCall {
   /** Account that pays for and authorises the transaction. */
   source: string;
@@ -58,6 +83,10 @@ export interface GateCall {
   /** Hex transaction hash. It does not cover signatures, so it is the same
    * for the unsigned transaction this backend built and the signed one. */
   hash: string;
+  /** The contract call itself, as base64 XDR of its InvokeContractArgs. */
+  invocation: string;
+  /** The authorization entries carried by the operation. */
+  auth: xdr.SorobanAuthorizationEntry[];
 }
 
 /** Decodes a transaction and requires it to be exactly one EscrowGate
@@ -93,26 +122,87 @@ export function parseGateCall(signedXdr: string): GateCall {
     fn: invoke.functionName.toString(),
     args: invoke.args.map((a) => scValToNative(a)),
     hash: Buffer.from(tx.hash()).toString("hex"),
+    invocation: invoke.toXDR("base64"),
+    auth: op.auth ?? [],
   };
 }
 
-/** Requires the signed transaction to be one of `fns` on EscrowGate, sent by
- * `account` and acting for `account` (every user-facing entrypoint takes the
- * acting address as its first argument). */
+/** For a contract account: the call must carry that account's authorization
+ * for exactly this call, and no one else's. */
+function contractAuthProblem(call: GateCall, account: string): string | null {
+  if (call.auth.length !== 1) return "transaction must carry one authorization entry, the contract account's";
+  const [entry] = call.auth;
+  const credentials = entry.credentials;
+  const address =
+    credentials.type === "sorobanCredentialsAddress"
+      ? credentials.address.address
+      : credentials.type === "sorobanCredentialsAddressV2"
+        ? credentials.addressV2.address
+        : null;
+  if (!address || Address.fromScAddress(address).toString() !== account) {
+    return "the authorization entry is not the authenticated account's";
+  }
+  const fn = entry.rootInvocation.function;
+  if (fn.type !== "sorobanAuthorizedFunctionTypeContractFn" || fn.contractFn.toXDR("base64") !== call.invocation) {
+    return "the authorization entry is for a different call";
+  }
+  return null;
+}
+
+/** Requires the signed transaction to be one of `fns` on EscrowGate, acting for
+ * `account` (every user-facing entrypoint takes the acting address as its first
+ * argument). A classic account must also be the sender. A contract account
+ * cannot pay fees, so where `allowContract` is set another account sends the
+ * transaction and the contract account's authorization entry is required. */
 export function assertGateCall(
   signedXdr: string,
-  expected: { account: string; fns: string[]; check?: (call: GateCall) => string | null }
+  expected: {
+    account: string;
+    fns: string[];
+    allowContract?: boolean;
+    check?: (call: GateCall) => string | null;
+  }
 ): GateCall {
   const call = parseGateCall(signedXdr);
   if (!expected.fns.includes(call.fn)) {
     throw new HttpError(400, `this endpoint relays ${expected.fns.join(" / ")} only, not ${call.fn}`);
   }
-  if (call.source !== expected.account || call.args[0] !== expected.account) {
+  if (expected.allowContract && StrKey.isValidContract(expected.account)) {
+    if (call.args[0] !== expected.account) {
+      throw new HttpError(403, "transaction must act for the authenticated account");
+    }
+    assertNotKeeper(call.source);
+    const denied = contractAuthProblem(call, expected.account);
+    if (denied) throw new HttpError(403, denied);
+  } else if (call.source !== expected.account || call.args[0] !== expected.account) {
     throw new HttpError(403, "transaction must be sent by, and act for, the authenticated account");
   }
   const problem = expected.check?.(call) ?? null;
   if (problem) throw new HttpError(400, problem);
   return call;
+}
+
+/** The backend never pays the fees of a user's transaction with its own key. */
+function assertNotKeeper(account: string): void {
+  if (account === Keypair.fromSecret(env.KEEPER_SECRET_KEY).publicKey()) {
+    throw new HttpError(400, "the backend's own account cannot pay the fees of a user's transaction");
+  }
+}
+
+/** Which account a gate call for `actor` is built from: the actor itself, or,
+ * for a contract account, the classic account it names to pay the fee. */
+export function feeSourceFor(actor: string, feeSource: string | undefined): string {
+  if (!StrKey.isValidContract(actor)) {
+    if (feeSource !== undefined && feeSource !== actor) {
+      throw new HttpError(400, "fee_source is only for contract accounts");
+    }
+    return actor;
+  }
+  if (!feeSource) {
+    throw new HttpError(400, "a contract account must name fee_source, a funded G... account that pays the fee");
+  }
+  assertNotKeeper(feeSource);
+  return feeSource;
 }
 
 export async function relaySignedXdr(

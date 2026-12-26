@@ -6,6 +6,7 @@ import {
   amountFieldError,
   bpsToPercent,
   challengeWindowState,
+  formatAbsoluteUtc,
   formatCountdown,
   formatDuration,
   formatRelativeTime,
@@ -476,4 +477,19 @@ describe("formatRelativeTime", () => {
       assert.equal(formatRelativeTime(at(offsetMs)), expected);
     });
   }
+});
+
+describe("formatAbsoluteUtc", () => {
+  it("writes the exact time in UTC, to the second", () => {
+    assert.equal(formatAbsoluteUtc("2026-12-16T14:03:12.987Z"), "2026-12-16 14:03:12 UTC");
+    assert.equal(formatAbsoluteUtc("2026-12-16T19:33:12+05:30"), "2026-12-16 14:03:12 UTC");
+  });
+
+  it("reads a date with no time as midnight UTC", () => {
+    assert.equal(formatAbsoluteUtc("2026-12-16"), "2026-12-16 00:00:00 UTC");
+  });
+
+  it("returns an em dash for an invalid date", () => {
+    assert.equal(formatAbsoluteUtc("not a date"), "\u2014");
+  });
 });

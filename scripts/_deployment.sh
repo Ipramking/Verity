@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the other scripts: resolves which Verity deployment they act on.
 #
 #   VERITY_DEPLOYMENT=testnet (default)  deployments/testnet.json, the dev and

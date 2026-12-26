@@ -36,7 +36,7 @@ jobs:
 
       - name: Install stellar-cli
         run: |
-          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v25.2.0/stellar-cli-25.2.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
           stellar --version
 
       - uses: pnpm/action-setup@v6
@@ -110,7 +110,7 @@ jobs:
 
       - name: Upload execution logs
         if: always() && steps.audit.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-smoke-logs-${{ github.run_id }}
           path: |

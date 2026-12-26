@@ -4,6 +4,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { HttpError } from "../http-error.js";
+import { buildContractChallenge, verifyContractChallenge, type Sep45Rpc } from "./sep45.js";
 import { buildChallenge, issueJwt, verifyChallenge, verifyJwt, type AccountLookup } from "./sep10.js";
 
 declare module "fastify" {
@@ -22,6 +23,8 @@ const authRateLimit = {
 export interface AuthPluginOptions {
   /** Reads the signing account from the ledger; the default asks the Soroban RPC. */
   accountLookup?: AccountLookup;
+  /** Simulates SEP-45 challenges; the default is the Soroban RPC. */
+  sep45Rpc?: Sep45Rpc;
 }
 
 export async function authPlugin(app: FastifyInstance, opts: AuthPluginOptions = {}) {
@@ -63,6 +66,25 @@ export async function authPlugin(app: FastifyInstance, opts: AuthPluginOptions =
       reply.code(400);
       return { error: err instanceof Error ? err.message : "invalid challenge" };
     }
+  });
+
+  // SEP-45 takes the token request as JSON or as a form.
+  app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) =>
+    done(null, Object.fromEntries(new URLSearchParams(body as string)))
+  );
+
+  app.get("/auth/contract", authRateLimit, async (req) => {
+    const query = z.object({ account: z.string().min(1), home_domain: z.string().optional() }).parse(req.query);
+    if (query.home_domain !== undefined && query.home_domain !== env.HOME_DOMAIN) {
+      throw new HttpError(400, `home_domain must be ${env.HOME_DOMAIN}`);
+    }
+    return buildContractChallenge(query.account, opts.sep45Rpc);
+  });
+
+  app.post("/auth/contract", authRateLimit, async (req) => {
+    const body = z.object({ authorization_entries: z.string().min(1).max(20_000) }).parse(req.body);
+    const { account } = await verifyContractChallenge(body.authorization_entries, opts.sep45Rpc);
+    return { token: issueJwt(account) };
   });
 
   app.get("/v1/session", { preHandler: requireAuth }, async (req) => {

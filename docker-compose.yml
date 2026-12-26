@@ -90,6 +90,7 @@ services:
       DATABASE_URL: postgres://verity:${POSTGRES_PASSWORD}@postgres:5432/verity
       KEEPER_SECRET_KEY: ${KEEPER_SECRET_KEY:?set KEEPER_SECRET_KEY in .env}
       SEP10_SIGNING_SECRET: ${SEP10_SIGNING_SECRET:?set SEP10_SIGNING_SECRET in .env}
+      WEB_AUTH_CONTRACT_ID: ${WEB_AUTH_CONTRACT_ID:-}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       WEB_AUTH_DOMAIN: ${WEB_AUTH_DOMAIN:?set WEB_AUTH_DOMAIN in .env}
       HOME_DOMAIN: ${HOME_DOMAIN:?set HOME_DOMAIN in .env}
@@ -128,6 +129,7 @@ services:
       - "${WEB_BIND:-127.0.0.1}:3000:3000"
     environment:
       BACKEND_URL: http://backend:3001
+      SITE_URL: ${SITE_URL:-}
     depends_on:
       backend:
         condition: service_healthy

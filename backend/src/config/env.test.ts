@@ -242,3 +242,26 @@ test("startup with DRAFT_TTL_S=60 exits 1 and names the problem", () => {
   const good = run("3600");
   assert.equal(good.status, 0, good.stderr);
 });
+
+test("the v2 gate and verifier are optional, and an empty value counts as unset", () => {
+  const parsed = preprocessedSchema.parse({ ...baseConfig, ESCROW_GATE_V2_CONTRACT_ID: "", RISC0_VERIFIER_CONTRACT_ID: "" });
+  assert.equal(parsed.ESCROW_GATE_V2_CONTRACT_ID, undefined);
+  assert.equal(parsed.RISC0_VERIFIER_CONTRACT_ID, undefined);
+
+  const set = preprocessedSchema.parse({ ...baseConfig, ESCROW_GATE_V2_CONTRACT_ID: contractId });
+  assert.equal(set.ESCROW_GATE_V2_CONTRACT_ID, contractId);
+});
+
+test("an invalid v2 gate or verifier contract id is rejected", () => {
+  for (const key of ["ESCROW_GATE_V2_CONTRACT_ID", "RISC0_VERIFIER_CONTRACT_ID"]) {
+    const parsed = preprocessedSchema.safeParse({ ...baseConfig, ESCROW_GATE_V2_CONTRACT_ID: contractId, [key]: "CNOPE" });
+    assert.equal(parsed.success, false);
+    assert.deepEqual(parsed.error?.issues.map((i) => i.path.join(".")), [key]);
+  }
+});
+
+test("a verifier without the v2 gate is refused, naming both variables", () => {
+  const parsed = preprocessedSchema.safeParse({ ...baseConfig, RISC0_VERIFIER_CONTRACT_ID: contractId });
+  assert.equal(parsed.success, false);
+  assert.match(parsed.error!.issues[0]!.message, /RISC0_VERIFIER_CONTRACT_ID .* ESCROW_GATE_V2_CONTRACT_ID/);
+});

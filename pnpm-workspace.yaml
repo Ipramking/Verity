@@ -5,6 +5,7 @@ packages:
   - reexecutor-agent
   - db
   - packages/*
+  - examples/*
 
 onlyBuiltDependencies:
   - '@embedded-postgres/linux-x64'

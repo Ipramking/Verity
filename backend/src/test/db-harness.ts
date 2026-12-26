@@ -32,6 +32,11 @@ function freePort(): Promise<number> {
 
 let stop: (() => Promise<void>) | null = null;
 
+/** Moves the throw-away database between migrations, for tests of one. */
+export function testMigrator(): Migrator {
+  return new Migrator({ db, provider: new FileMigrationProvider({ fs, path, migrationFolder }) });
+}
+
 /** Starts a throw-away Postgres, migrates it to latest and points `db` at it. */
 export async function setupTestDb(): Promise<void> {
   const dataDir = mkdtempSync(path.join(tmpdir(), "verity-db-test-"));
@@ -43,8 +48,7 @@ export async function setupTestDb(): Promise<void> {
     rmSync(dataDir, { recursive: true, force: true });
   };
 
-  const migrator = new Migrator({ db, provider: new FileMigrationProvider({ fs, path, migrationFolder }) });
-  const { error } = await migrator.migrateToLatest();
+  const { error } = await testMigrator().migrateToLatest();
   if (error) throw error;
 }
 

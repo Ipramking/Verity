@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import { computeHealth, createWorkerMetrics, MetricsRegistry, startMetricsServer } from "./metrics.js";
-import { ReplayInfrastructureError } from "./sandbox/runner.js";
+import { REPLAY_ENGINE, ReplayInfrastructureError } from "./sandbox/runner.js";
 import { RetrievalTransientError } from "./sandbox/retrieval.js";
 import { startWorker } from "./worker-process.fixture.js";
 import { createWorker, type WorkerOptions } from "./worker.js";
@@ -314,5 +314,21 @@ describe("the worker process", () => {
     } finally {
       worker.cleanUp();
     }
+  });
+});
+
+describe("build_info", () => {
+  it("reports the engine and the WASM hash the startup log prints", () => {
+    const { registry } = createWorkerMetrics({ pollIntervalMs: 3000, votingBlockedUntil: () => 0 });
+    const hash = /sha256:([0-9a-f]{64})/.exec(REPLAY_ENGINE)?.[1];
+    const version = /quickjs-emscripten@(\S+)/.exec(REPLAY_ENGINE)?.[1];
+
+    assert(
+      registry
+        .render()
+        .includes(
+          `verity_reexecutor_build_info{agent_version="0.1.0",engine="quickjs-emscripten",engine_version="${version}",wasm_sha256="${hash}",fuel="25000000"} 1`,
+        ),
+    );
   });
 });

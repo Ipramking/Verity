@@ -3,6 +3,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import type { Insertable } from "kysely";
 import type { ReexecutorTable, SubmissionTable } from "@verity/db";
 import { db } from "../db.js";
+import { env } from "../config/env.js";
 
 export const newAccount = () => Keypair.random().publicKey();
 
@@ -45,7 +46,7 @@ export async function insertReexecutor(overrides: Partial<Insertable<ReexecutorT
     .values({
       stellar_account: newAccount(),
       stake_amount: "5000",
-      stake_asset: "native",
+      stake_asset: env.BOND_ASSET_CONTRACT_ID,
       active: true,
       approved: true,
       last_seen_at: new Date(),

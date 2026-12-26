@@ -3,6 +3,10 @@
  * carry values from small fixed sets: no submission ids, keys or URLs.
  */
 import http from "node:http";
+import { createRequire } from "node:module";
+import { ENGINE_VERSION, INSTRUMENTED_WASM_SHA256, LIMITS } from "./sandbox/runner.js";
+
+const AGENT_VERSION: string = createRequire(import.meta.url)("../package.json").version;
 
 type Labels = Record<string, string>;
 
@@ -170,6 +174,16 @@ export function createWorkerMetrics(options: {
   );
   registry.registerCounter(name("heartbeat_failures_total"), "Failed heartbeats", [{}]);
   registry.registerGauge(name("last_poll_success_timestamp_seconds"), "Unix time of the last successful poll");
+
+  // Fixed for the life of the process, so these labels stay a single series.
+  registry.registerGauge(name("build_info"), "Replay engine this worker runs (always 1)");
+  registry.setGauge(name("build_info"), 1, {
+    agent_version: AGENT_VERSION,
+    engine: "quickjs-emscripten",
+    engine_version: ENGINE_VERSION,
+    wasm_sha256: INSTRUMENTED_WASM_SHA256,
+    fuel: String(LIMITS.fuel),
+  });
 
   const events: WorkerEvents = {
     pollSucceeded(assignments) {

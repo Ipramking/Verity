@@ -12,3 +12,7 @@
 .smoke-pgdata
 backend/.artifacts
 **/test_snapshots
+frontend/e2e
+frontend/playwright.config.ts
+frontend/playwright-report
+frontend/test-results

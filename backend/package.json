@@ -11,26 +11,26 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
-    "@fastify/helmet": "^13.2.0",
-    "@fastify/rate-limit": "^11.3.0",
-    "@stellar/stellar-sdk": "^17.4.0",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/rate-limit": "^11.3.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@verity/db": "workspace:*",
     "dotenv": "^18.0.10",
     "escrow-gate": "workspace:*",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "jsonwebtoken": "^9.0.3",
-    "kysely": "^0.29.9",
-    "pg-boss": "^12.39.0",
+    "kysely": "^0.29.10",
+    "pg-boss": "^12.42.1",
     "pino": "^10.4.0",
     "zk-verifier-registry": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^22.20.3",
-    "tsx": "^4.23.15",
+    "@types/node": "^25.9.13",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   }
 }

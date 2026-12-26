@@ -459,7 +459,9 @@ test("fails at startup when REEXECUTOR_SECRET_KEY_FILE is missing or empty", () 
   }
 });
 
-test("reads and trims REEXECUTOR_SECRET_KEY_FILE and logs in, syncs and polls", { timeout: 20_000 }, async () => {
+/** Runs the compiled agent with `--once` against a fake backend that logs it
+ * in with SEP-10, syncs it as rex-1 and lists `assignments`. */
+async function runOnceAgainstFakeBackend(opts: { assignments?: unknown[]; env?: Record<string, string> } = {}) {
   buildOnce();
   const rex = Keypair.random();
   const serverKey = Keypair.random();
@@ -527,7 +529,7 @@ test("reads and trims REEXECUTOR_SECRET_KEY_FILE and logs in, syncs and polls", 
       assert.equal(req.headers.authorization, "Bearer test-jwt-token");
       polled = true;
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ replay_assignments: [], spot_check_assignments: [] }));
+      res.end(JSON.stringify({ replay_assignments: opts.assignments ?? [], spot_check_assignments: [] }));
       return;
     }
     res.writeHead(404).end();
@@ -548,6 +550,7 @@ test("reads and trims REEXECUTOR_SECRET_KEY_FILE and logs in, syncs and polls", 
           ESCROW_GATE_CONTRACT_ID: CONTRACT_ID,
           REEXECUTOR_SECRET_KEY: "",
           REEXECUTOR_SECRET_KEY_FILE: `  ${secretFile}  `,
+          ...opts.env,
         },
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -564,13 +567,32 @@ test("reads and trims REEXECUTOR_SECRET_KEY_FILE and logs in, syncs and polls", 
       proc.on("error", rejectChild);
       proc.on("close", (code) => resolveChild({ code, stdout, stderr }));
     });
-    assert.equal(child.code, 0, `expected exit 0, got ${child.code}: ${child.stderr}`);
-    assert.equal(synced, true);
-    assert.equal(polled, true);
-    assert.match(child.stdout, new RegExp(`\\[reexecutor-agent\\] starting as ${rex.publicKey()}`));
-    assert.ok(child.stdout.includes(`[reexecutor-agent] replay engine: ${REPLAY_ENGINE}`));
+    return { child, synced, polled, rex };
   } finally {
     server.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test("reads and trims REEXECUTOR_SECRET_KEY_FILE and logs in, syncs and polls", { timeout: 20_000 }, async () => {
+  const { child, synced, polled, rex } = await runOnceAgainstFakeBackend();
+  // Nothing was assigned, so nothing failed: --once exits 0.
+  assert.equal(child.code, 0, `expected exit 0, got ${child.code}: ${child.stderr}`);
+  assert.equal(synced, true);
+  assert.equal(polled, true);
+  assert.match(child.stdout, new RegExp(`\\[reexecutor-agent\\] starting as ${rex.publicKey()}`));
+  assert.ok(child.stdout.includes(`[reexecutor-agent] replay engine: ${REPLAY_ENGINE}`));
+  assert.doesNotMatch(child.stderr, /--once:/);
+});
+
+test("--once exits 1 and names the submission when an assignment failed", { timeout: 30_000 }, async () => {
+  const { child, polled } = await runOnceAgainstFakeBackend({
+    assignments: [{ chain_submission_id: "7", input_ref: "ab".repeat(32), function_ref: "cd".repeat(32) }],
+    // A closed local port: reading #7 from the chain fails at once, offline.
+    env: { SOROBAN_RPC_URL: "https://127.0.0.1:1" },
+  });
+  assert.equal(polled, true);
+  assert.equal(child.code, 1, `expected exit 1, got ${child.code}: ${child.stderr}`);
+  assert.match(child.stderr, /assignment #7 failed, will retry/);
+  assert.match(child.stderr, /--once: 1 assignment\(s\) failed or were postponed, not voted: submission #7$/m);
 });

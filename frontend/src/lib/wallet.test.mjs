@@ -31,6 +31,13 @@ describe("wrongNetworkMessage", () => {
     );
   });
 
+  it("names the network this deployment is on", () => {
+    assert.equal(
+      wrongNetworkMessage("TESTNET", "Mainnet"),
+      "Freighter is on TESTNET. Switch it to Mainnet to keep going."
+    );
+  });
+
   it("trims whitespace and falls back when empty or missing", () => {
     assert.equal(
       wrongNetworkMessage("  FUTURENET  "),

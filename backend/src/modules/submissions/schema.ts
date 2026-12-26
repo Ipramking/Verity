@@ -34,6 +34,8 @@ export const submitBody = z.object({
   escrow_value: stroops,
   bond_amount: stroops,
   idempotency_key: z.string().min(1).max(256),
+  /** For a contract-account agent: the G... account that pays the fee. */
+  fee_source: z.string().max(56).optional(),
 });
 
 export type SubmitBody = z.infer<typeof submitBody>;

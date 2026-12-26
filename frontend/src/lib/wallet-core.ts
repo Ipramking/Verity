@@ -48,9 +48,10 @@ export type WatchedWalletEffect =
   | { kind: "network-ok" }
   | { kind: "ignore" };
 
-export function wrongNetworkMessage(network?: string): string {
+/** `wanted` names the network this deployment is on, here and below. */
+export function wrongNetworkMessage(network?: string, wanted = "Testnet"): string {
   const label = network?.trim() || "another network";
-  return `Freighter is on ${label}. Switch it to Testnet to keep going.`;
+  return `Freighter is on ${label}. Switch it to ${wanted} to keep going.`;
 }
 
 /** Decides what a WatchWalletChanges tick means for the active session.
@@ -60,7 +61,8 @@ export function wrongNetworkMessage(network?: string): string {
 export function evaluateWalletChange(
   change: WatchedWalletChange,
   activeAccount: string,
-  expectedPassphrase: string
+  expectedPassphrase: string,
+  wanted?: string
 ): WatchedWalletEffect {
   if (change.address && change.address !== activeAccount) {
     return { kind: "account-switched" };
@@ -69,7 +71,7 @@ export function evaluateWalletChange(
     return { kind: "ignore" };
   }
   if (change.networkPassphrase !== expectedPassphrase) {
-    return { kind: "wrong-network", message: wrongNetworkMessage(change.network) };
+    return { kind: "wrong-network", message: wrongNetworkMessage(change.network, wanted) };
   }
   return { kind: "network-ok" };
 }
@@ -93,7 +95,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   });
 }
 
-export function createWalletClient(api: FreighterApi, timeouts: WalletTimeouts = DEFAULT_WALLET_TIMEOUTS) {
+export function createWalletClient(
+  api: FreighterApi,
+  timeouts: WalletTimeouts = DEFAULT_WALLET_TIMEOUTS,
+  wanted = "Testnet"
+) {
   /** Confirms Freighter is unlocked and set to the expected Stellar network. */
   async function assertWalletNetwork(expectedPassphrase: string): Promise<void> {
     const network = await withTimeout(
@@ -105,17 +111,17 @@ export function createWalletClient(api: FreighterApi, timeouts: WalletTimeouts =
       const details = network.error.message ? ` (${network.error.message})` : "";
       throw new WalletError(
         "network-unknown",
-        `Could not read the network from Freighter${details}. Make sure Freighter is unlocked and set to Testnet, then try again.`
+        `Could not read the network from Freighter${details}. Make sure Freighter is unlocked and set to ${wanted}, then try again.`
       );
     }
     if (!network.networkPassphrase) {
       throw new WalletError(
         "network-unknown",
-        "Could not read the network from Freighter. Make sure Freighter is unlocked and set to Testnet, then try again."
+        `Could not read the network from Freighter. Make sure Freighter is unlocked and set to ${wanted}, then try again.`
       );
     }
     if (network.networkPassphrase !== expectedPassphrase) {
-      throw new WalletError("wrong-network", wrongNetworkMessage(network.network));
+      throw new WalletError("wrong-network", wrongNetworkMessage(network.network, wanted));
     }
   }
 

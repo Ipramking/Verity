@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { Account, Asset, Keypair, Networks, Operation, TransactionBuilder, WebAuth } from "@stellar/stellar-sdk";
@@ -6,6 +6,7 @@ import {
   assertSep10Challenge,
   isInsecureBackendUrl,
   parseStellarToml,
+  requestSep10Token,
   resolveSep10ServerConfig,
   verifySep10Challenge,
   type Sep10ServerConfig,
@@ -171,4 +172,43 @@ test("warns only for plain http to a public host", () => {
   assert.equal(isInsecureBackendUrl("https://api.verity.example"), false);
   assert.equal(isInsecureBackendUrl("http://api.verity.example"), true);
   assert.equal(isInsecureBackendUrl("http://192.168.1.10:3001"), true);
+});
+
+const HTML = "<!doctype html><title>Bad gateway</title>";
+
+/** Answers each fetch with the next reply, and counts what was asked to be signed. */
+function login(t: TestContext, ...replies: Response[]) {
+  t.mock.method(globalThis, "fetch", async () => replies.shift()!);
+  const signed: string[] = [];
+  const token = requestSep10Token("http://backend", me, async (xdr) => {
+    signed.push(xdr);
+    return `${xdr}-signed`;
+  });
+  return { token, signed };
+}
+
+test("reports the status when the verify reply is an HTML 502", async (t) => {
+  const { token } = login(t, Response.json({ transaction: "xdr" }), new Response(HTML, { status: 502 }));
+  await assert.rejects(token, { message: "SEP-10 login failed: HTTP 502 (response was not JSON)" });
+});
+
+test("reports the status when the challenge reply is an HTML 200, and signs nothing", async (t) => {
+  const { token, signed } = login(t, new Response(HTML, { status: 200 }));
+  await assert.rejects(token, { message: "SEP-10 challenge request failed: HTTP 200 (response was not JSON)" });
+  assert.deepEqual(signed, []);
+});
+
+test("keeps the error text of a JSON error body", async (t) => {
+  const { token } = login(
+    t,
+    Response.json({ transaction: "xdr" }),
+    Response.json({ error: "challenge expired" }, { status: 401 })
+  );
+  await assert.rejects(token, { message: "SEP-10 login failed: challenge expired" });
+});
+
+test("returns the token from a good login", async (t) => {
+  const { token, signed } = login(t, Response.json({ transaction: "xdr" }), Response.json({ token: "jwt" }));
+  assert.equal(await token, "jwt");
+  assert.deepEqual(signed, ["xdr"]);
 });

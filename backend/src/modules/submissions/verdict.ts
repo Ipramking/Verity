@@ -140,3 +140,19 @@ export async function recordTerminalVerdict(
       .execute();
   }
 }
+
+/** Keeps what the keeper paid for the transaction that finalized a submission.
+ * Written only if that is the transaction on record: when somebody else's got
+ * there first, the keeper's fee is not the cost of this verdict. */
+export async function recordFinalizeFee(
+  submissionRowId: string,
+  { txHash, feeStroops }: { txHash: string | null; feeStroops: bigint | null }
+): Promise<void> {
+  if (txHash === null || feeStroops === null) return;
+  await db
+    .updateTable("submission")
+    .set({ finalize_fee_stroops: feeStroops.toString() })
+    .where("id", "=", submissionRowId)
+    .where("finalize_tx_hash", "=", txHash)
+    .execute();
+}

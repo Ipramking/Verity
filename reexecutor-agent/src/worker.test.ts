@@ -32,6 +32,8 @@ interface Scenario {
   /** What the backend actually serves for the input ref. */
   servedInput?: Buffer;
   record?: Partial<SubmissionLike>;
+  /** The backend has no input artifact: its GET answers 404. */
+  missingInput?: boolean;
   attestError?: string;
   options?: Partial<WorkerOptions>;
 }
@@ -43,6 +45,7 @@ function harness(scenario: Scenario = {}) {
     [sha256(input).toString("hex"), scenario.servedInput ?? input],
     [sha256(FUNCTION).toString("hex"), FUNCTION],
   ]);
+  if (scenario.missingInput) artifacts.delete(sha256(input).toString("hex"));
   const assignment: Assignment = {
     chain_submission_id: "1",
     input_ref: sha256(input).toString("hex"),
@@ -95,6 +98,7 @@ function harness(scenario: Scenario = {}) {
       const hash = /^\/v1\/artifacts\/([0-9a-f]{64})$/.exec(path)?.[1];
       const bytes = hash ? artifacts.get(hash) : undefined;
       if (bytes) return { content_base64: bytes.toString("base64") } as T;
+      if (hash) throw new Error(`GET ${path} failed: HTTP 404`);
       throw new Error(`unexpected API call: ${path}`);
     },
     ...scenario.options,
@@ -314,5 +318,62 @@ describe("worker assignment and vote logic", () => {
     state.listed = listed;
     await worker.pollOnce();
     assert.equal(state.reads, 2);
+  });
+});
+
+describe("failedInLastPoll (what --once exits on)", () => {
+  it("is empty when the assignment was voted", async () => {
+    const { worker, state } = harness({ record: { claimed_output_hash: Buffer.from(OUTPUT_HASH, "hex") } });
+    await worker.pollOnce();
+    assert.equal(state.votes.length, 1);
+    assert.deepEqual(worker.failedInLastPoll(), []);
+  });
+
+  it("is empty when there was nothing to do", async () => {
+    const { worker, state } = harness();
+    state.listed = [];
+    await worker.pollOnce();
+    assert.deepEqual(worker.failedInLastPoll(), []);
+  });
+
+  it("names an assignment whose input artifact is missing (404)", async () => {
+    const { worker, state } = harness({ missingInput: true });
+    await worker.pollOnce();
+    assert.equal(state.votes.length, 0);
+    assert.match(state.errors.join("\n"), /assignment #1 failed, will retry:.*HTTP 404/);
+    assert.deepEqual(worker.failedInLastPoll(), ["1"]);
+  });
+
+  it("names an inconclusive retrieval that will be retried", async () => {
+    const { worker, state } = harness({ input: SPEC, record: retrieval(), options: { runRetrieval: unreachable } });
+    await worker.pollOnce();
+    assert.equal(state.votes.length, 0);
+    assert.deepEqual(worker.failedInLastPoll(), ["1"]);
+  });
+
+  it("names an assignment whose chain read failed", async () => {
+    const { worker } = harness({
+      options: {
+        client: {
+          get_submission: async () => {
+            throw new Error("rpc unreachable");
+          },
+          attest_replay: async () => {
+            throw new Error("not reached");
+          },
+        },
+      },
+    });
+    await worker.pollOnce();
+    assert.deepEqual(worker.failedInLastPoll(), ["1"]);
+  });
+
+  it("starts empty on each poll", async () => {
+    const { worker, state } = harness({ missingInput: true });
+    await worker.pollOnce();
+    assert.deepEqual(worker.failedInLastPoll(), ["1"]);
+    state.listed = [];
+    await worker.pollOnce();
+    assert.deepEqual(worker.failedInLastPoll(), []);
   });
 });

@@ -1,0 +1,28 @@
+{
+  "name": "@verity/example-x402-verified-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "accounts": "tsx src/setup.ts",
+    "seller": "tsx --env-file-if-exists=.env src/seller.ts",
+    "buyer": "tsx --env-file-if-exists=.env src/buyer.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
+    "@verity/sdk": "workspace:*",
+    "@x402/core": "2.35.0",
+    "@x402/fetch": "2.35.0",
+    "@x402/stellar": "2.35.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.13",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

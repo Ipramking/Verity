@@ -8,9 +8,10 @@ import { cn } from "../../lib/utils";
 import { ThemeToggle } from "../theme-toggle";
 import { useWallet } from "../wallet-provider";
 import { truncateMiddle } from "../../lib/format";
-import { FREIGHTER_INSTALL_URL } from "../../lib/config";
+import { FREIGHTER_INSTALL_URL, networkLabel } from "../../lib/config";
 import { Button } from "../ui/button";
 import { LiveStatus } from "../live-status";
+import { ExternalLink } from "@/components/ui/external-link";
 
 const LINKS = [
   { href: "/submissions", label: "Submissions" },
@@ -18,6 +19,8 @@ const LINKS = [
   { href: "/challenges", label: "Challenges" },
   { href: "/reports", label: "Reports" },
   { href: "/taxonomy", label: "Taxonomy" },
+  { href: "/status", label: "Status" },
+  { href: "/glossary", label: "Glossary" },
 ];
 
 export function Nav() {
@@ -45,9 +48,9 @@ export function Nav() {
         <div className="flex items-center gap-6">
           <Link href="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-text-primary">
             Verity
-            {/* Every balance and transaction here is test-network: say so everywhere. */}
+            {/* Which network the balances and transactions are on: say so everywhere. */}
             <span className="rounded-full border border-border-strong px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-text-tertiary">
-              Testnet
+              {networkLabel()}
             </span>
           </Link>
           <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
@@ -149,14 +152,12 @@ export function Nav() {
             <p className="text-text-primary">
               {problem.message}{" "}
               {problem.code === "not-installed" && (
-                <a
+                <ExternalLink
                   href={FREIGHTER_INSTALL_URL}
-                  target="_blank"
-                  rel="noreferrer"
                   className="text-accent underline-offset-2 hover:underline"
                 >
                   Install Freighter
-                </a>
+                </ExternalLink>
               )}
             </p>
             {!persistentProblem && (

@@ -10,6 +10,7 @@ import { REPLAY_ENGINE } from "./sandbox/runner.js";
 import { defaultInternetCheckUrl, warnIfProbePrivateAndNoInternet } from "./sandbox/retrieval.js";
 import {
   isInsecureBackendUrl,
+  requestSep10Token,
   resolveSep10ServerConfig,
   verifySep10Challenge,
   type Sep10ServerConfig,
@@ -175,23 +176,15 @@ async function main() {
     return sep10ConfigPromise;
   }
 
-  async function login(): Promise<string> {
-    const challengeRes = await fetch(`${backendUrl}/auth?account=${publicKey}`);
-    if (!challengeRes.ok) throw new Error(`SEP-10 challenge request failed: HTTP ${challengeRes.status}`);
-    const { transaction } = (await challengeRes.json()) as { transaction: string };
-    // The challenge is only signed once it proves it came from the expected
-    // server, for the expected domains, inside its time bounds — a challenge
-    // from any other server is refused here, before the signature exists.
-    const tx = verifySep10Challenge(transaction, await sep10Config(), networkPassphrase, publicKey);
-    tx.sign(keypair);
-    const verifyRes = await fetch(`${backendUrl}/auth`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ transaction: tx.toXDR() }),
+  function login(): Promise<string> {
+    return requestSep10Token(backendUrl, publicKey, async (transaction) => {
+      // The challenge is only signed once it proves it came from the expected
+      // server, for the expected domains, inside its time bounds — a challenge
+      // from any other server is refused here, before the signature exists.
+      const tx = verifySep10Challenge(transaction, await sep10Config(), networkPassphrase, publicKey);
+      tx.sign(keypair);
+      return tx.toXDR();
     });
-    const body = (await verifyRes.json()) as { token?: string; error?: string };
-    if (!body.token) throw new Error(`SEP-10 login failed: ${body.error ?? verifyRes.status}`);
-    return body.token;
   }
 
   /** The backend's JWT lives for an hour and this process lives for weeks, so
@@ -305,7 +298,18 @@ async function main() {
       console.error(`${tag} poll failed, will retry:`, (err as Error).message);
     },
   });
-  if (!stopping.signal.aborted) return;
+  if (!stopping.signal.aborted) {
+    // --once runs from cron or CI, where the exit code is all anyone sees: an
+    // assignment that failed or was postponed in that poll fails the run.
+    const failed = once ? worker.failedInLastPoll() : [];
+    if (failed.length > 0) {
+      console.error(
+        `${tag} --once: ${failed.length} assignment(s) failed or were postponed, not voted: submission #${failed.join(", #")}`
+      );
+      process.exitCode = 1;
+    }
+    return;
+  }
   worker.stop();
   if (!finished) {
     const busy = worker.inProgress();

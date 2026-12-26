@@ -8,13 +8,14 @@ import { Button } from "../../../components/ui/button";
 import { LiveStatus } from "../../../components/live-status";
 import { uploadArtifact, createSubmission, relaySubmission, ActionTimeoutError } from "../../../lib/client-api";
 import { assertWalletNetwork, signXdr, WalletError, wrongNetworkMessage } from "../../../lib/wallet";
-import { explorerUrl } from "../../../lib/config";
+import { explorerUrl, isTestnetPassphrase, networkName } from "../../../lib/config";
 import { canonicalJson, parseJsonOrText } from "../../../lib/canonical";
-import { EXAMPLES, EXAMPLE_LIST, generateExampleEscrowRef, type ExampleId, type SubmissionExample } from "../../../lib/examples";
+import { EXAMPLES, EXAMPLE_LIST, exampleNote, generateExampleEscrowRef, type ExampleId, type SubmissionExample } from "../../../lib/examples";
 import { amountFieldError, bpsToPercent, formatDuration, formatUnits, mapTrustlineError, parseXlmAmount, resolveBondAsset, trustlineNote } from "../../../lib/format";
 import { validateRetrievalSpec } from "../../../lib/retrieval-spec";
 import { cn } from "../../../lib/utils";
 import type { GateConfig, TaskType } from "../../../lib/types";
+import { ExternalLink } from "@/components/ui/external-link";
 
 function textToBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -233,7 +234,7 @@ export function NewSubmissionForm({ config }: { config: GateConfig }) {
           : step === "signing"
             ? "Awaiting signature in Freighter..."
             : step === "relaying"
-              ? "Submitting to testnet..."
+              ? `Submitting to ${networkName(config.network_passphrase)}...`
               : step === "done"
                 ? "Confirmed. Opening the submission..."
                 : "Submit for verification";
@@ -249,8 +250,8 @@ export function NewSubmissionForm({ config }: { config: GateConfig }) {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">New submission</h1>
         <p className="mt-1 max-w-prose text-sm text-text-secondary">
-          Submits a real, signed transaction to EscrowGate on Stellar testnet and locks your bond
-          there. A deterministic task is replayed by a quorum of re-executors; a retrieval task is
+          Submits a real, signed transaction to EscrowGate on Stellar
+          {isTestnetPassphrase(config.network_passphrase) && " testnet"} and locks your bond there. A deterministic task is replayed by a quorum of re-executors; a retrieval task is
           spot-checked by one, and escalated to a quorum if that check fails.
         </p>
       </div>
@@ -334,7 +335,7 @@ export function NewSubmissionForm({ config }: { config: GateConfig }) {
                     : "border-border-subtle bg-surface text-text-secondary"
                 )}
               >
-                {filledExample.note}
+                {exampleNote(filledExample, isTestnetPassphrase(config.network_passphrase))}
               </p>
             )}
           </div>
@@ -468,14 +469,12 @@ export function NewSubmissionForm({ config }: { config: GateConfig }) {
           {outcomeUnknown && account && (
             <p className="text-xs">
               The transaction may still be on-chain. Check your account on stellar.expert:{" "}
-              <a
+              <ExternalLink
                 href={explorerUrl("account", account, config.network_passphrase)}
-                target="_blank"
-                rel="noreferrer"
                 className="text-accent underline-offset-2 hover:underline"
               >
                 {account.slice(0, 6)}…{account.slice(-4)}
-              </a>
+              </ExternalLink>
             </p>
           )}
         </div>

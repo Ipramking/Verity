@@ -6,5 +6,5 @@ pub mod types;
 pub use errors::Error;
 pub use types::{
     ChallengeRecord, ConfigRecord, ReexecutorInfo, Resolution, ResolutionMethod, SubmissionRecord,
-    TaskType, Verdict,
+    TaskType, Verdict, VoteRecord,
 };
