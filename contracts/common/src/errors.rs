@@ -142,6 +142,9 @@ pub enum Error {
     JournalInputMismatch = 75,
     /// The admin registers an `image_id` twice.
     ImageAlreadyRegistered = 76,
+    /// `resolve_challenge` by re-execution consensus on a provable submission,
+    /// before a proof has had one challenge window from the challenge's opening.
+    ProofPeriodOpen = 77,
     // Marketplace escrow errors.
     EscrowNotFound = 60,
 }

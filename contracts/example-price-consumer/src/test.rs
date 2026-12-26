@@ -206,6 +206,8 @@ fn a_slashed_inflated_claim_can_never_be_posted() {
     w.assert_refused(id, &inflated, PriceError::NotVerified);
 
     w.replay(id, &honest);
+    // The votes can settle a provable submission only once a proof has had its time.
+    w.pass_window();
     assert_eq!(
         w.gate
             .resolve_challenge(&id, &ResolutionMethod::ReexecutionConsensus),
@@ -215,7 +217,6 @@ fn a_slashed_inflated_claim_can_never_be_posted() {
     w.assert_refused(id, &inflated, PriceError::NotVerified);
     w.assert_refused(id, &honest, PriceError::NotVerified);
 
-    w.pass_window();
     w.gate.finalize(&id);
     w.assert_refused(id, &inflated, PriceError::NotVerified);
 }
@@ -314,6 +315,7 @@ fn require_checked_refuses_a_verdict_nobody_checked() {
     // The same claim, replayed to quorum, is accepted.
     let id = w.submit(&output);
     w.replay(id, &output);
+    w.pass_window();
     assert_eq!(w.gate.finalize(&id), Verdict::Verified);
     assert_eq!(w.method(id), ResolutionMethod::ReexecutionConsensus);
     w.consumer.post_price(&id, &output);

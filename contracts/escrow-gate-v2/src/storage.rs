@@ -49,7 +49,7 @@ pub enum DataKey {
 // Persistent entries are extended generously on every touch so a submission
 // sitting mid-challenge for days doesn't get archived out from under finalize().
 const BUMP_THRESHOLD: u32 = 100_000;
-const BUMP_TO: u32 = 500_000;
+pub const BUMP_TO: u32 = 500_000;
 
 fn extend(e: &Env, key: &DataKey) {
     e.storage()

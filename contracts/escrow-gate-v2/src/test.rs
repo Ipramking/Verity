@@ -17,6 +17,8 @@ mod challenge_with_proof;
 mod cost_report;
 /// A stand-in RISC Zero verifier with the real interface (#490).
 pub(crate) mod mock_verifier;
+/// A vote cannot shut the door on a proof (#509).
+mod proof_period;
 /// Settling a challenge with a proof (#508).
 mod proof_settlement;
 /// Every token is accounted for, whatever the order of votes and proofs (#515).

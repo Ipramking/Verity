@@ -5,6 +5,36 @@
 //! `get_submission` and calls its `finalize` works against v2 unchanged. The
 //! v2 features (proof-settled challenges) land on top of this copy one at a
 //! time; v1 is left as it is.
+//!
+//! # Timing of a provable submission (#509)
+//!
+//! A submission that committed an `image_id` is *provable*. On one, a vote must
+//! not shut the door on a proof, so three of v1's rules change. W is the
+//! submission's `challenge_window_s`:
+//!
+//! - `finalize` does not settle on a consensus before the window ends, at
+//!   `submitted_at + W`. It then uses the consensus, or the default, as in v1.
+//! - `open_challenge` is accepted although the votes already decide the
+//!   submission: a proof can contradict them.
+//! - `resolve_challenge` by consensus is refused (`ProofPeriodOpen`) during the
+//!   proof period, which ends at `opened_at + W`. `resolve_challenge_with_proof`
+//!   works from the opening of the challenge until the submission is finalized.
+//!
+//! A submission without an `image_id` follows v1's rules exactly.
+//!
+//! **Worst case: 2W, as in v1.** A challenge opens before `submitted_at + W`, and
+//! its proof period ends before `submitted_at + 2W`. That is also when an
+//! unresolved challenge expires, so the expiry window *is* the proof period and
+//! does not follow it. From then on anyone can settle the submission: with
+//! `resolve_challenge` if there is a consensus, with `finalize` if there is none.
+//! With the longest window (`MAX_WINDOW_S`, 7 days) 2W is 14 days, which fits:
+//!
+//! - the storage TTL, `BUMP_TO` in storage.rs: about 28.9 days at 5 s a ledger;
+//! - the example marketplace's `REFUND_GRACE_S`: exactly two such windows.
+//!
+//! The grace has no room to spare. An expiry window *after* the proof period would
+//! make it 3W, 21 days: still inside the TTL, but `REFUND_GRACE_S` would have to
+//! grow to three windows, or a poster could take a refund during a live dispute.
 // Tests link std (needed by proptest and the std::vec::Vec used in the
 // proptest model harness); the actual deployed contract build stays no_std.
 #![cfg_attr(not(test), no_std)]
@@ -106,6 +136,12 @@ fn validate_config(cfg: &ConfigRecord) -> Result<(), Error> {
         return Err(Error::InvalidConfig);
     }
     Ok(())
+}
+
+/// Whether a proof can settle this submission: it committed an `image_id` at
+/// `submit`. Only such a submission departs from v1's timing (#509).
+fn is_provable(e: &Env, id: u64) -> bool {
+    storage::get_image_id(e, id).is_some()
 }
 
 /// Supermajority check on already-tallied bonded vote weight. Returns the
@@ -1005,7 +1041,10 @@ impl EscrowGateV2 {
         // This is checked when the challenge is opened and not again: votes
         // cast afterwards still count, and may form the consensus that
         // resolve_challenge needs.
-        if consensus_outcome(&sub)?.is_some() {
+        //
+        // A provable submission is still open to a challenge: there the votes
+        // are not the last word, because a proof can contradict them (#509).
+        if !is_provable(e, submission_id) && consensus_outcome(&sub)?.is_some() {
             return Err(Error::ConsensusAlreadyReached);
         }
         let min_bond = checked_bps(sub.escrow_value, sub.cfg_challenger_bond_min_bps)?;
@@ -1047,6 +1086,9 @@ impl EscrowGateV2 {
     /// Only re-execution consensus resolves a challenge here. `ZkProof` is
     /// refused: this entrypoint carries no proof. A proof arrives through
     /// resolve_challenge_with_proof(), which does.
+    ///
+    /// On a provable submission consensus has to wait for the proof period, one
+    /// challenge window from the opening of the challenge (`ProofPeriodOpen`).
     pub fn resolve_challenge(
         e: Env,
         submission_id: u64,
@@ -1056,6 +1098,17 @@ impl EscrowGateV2 {
         let mut chal = storage::get_challenge(&e, submission_id).ok_or(Error::ChallengeNotFound)?;
         if chal.resolution != Resolution::None {
             return Err(Error::ChallengeAlreadyResolved);
+        }
+
+        // A proof takes time to make, and votes are quicker. Give it the first
+        // claim, or a voting bloc could settle the challenge before anyone can
+        // prove it wrong (#509). The period ends when finalize() may expire the
+        // challenge, so it does not make a dispute longer than v1's.
+        if method == ResolutionMethod::ReexecutionConsensus
+            && is_provable(&e, submission_id)
+            && e.ledger().timestamp() < chal.opened_at.saturating_add(sub.challenge_window_s)
+        {
+            return Err(Error::ProofPeriodOpen);
         }
 
         let resolution = match method {
@@ -1179,7 +1232,8 @@ impl EscrowGateV2 {
     /// read with zero storage writes and zero token transfers (invariant 3).
     /// Only ever auto-verifies before the window closes when a bonded
     /// consensus majority already exists and no challenge is open
-    /// (invariant 1).
+    /// (invariant 1), and never for a provable submission: its consensus waits
+    /// for the window to end, so that a proof can still contradict it (#509).
     ///
     /// Absent both a challenge and a consensus, a window-elapsed submission
     /// defaults to Verified per the PRD's optimistic-verification design (no
@@ -1228,6 +1282,11 @@ impl EscrowGateV2 {
         } else {
             let now = e.ledger().timestamp();
             let window_elapsed = now >= sub.submitted_at.saturating_add(sub.challenge_window_s);
+            // Settling now would end the submission before anyone could
+            // challenge the votes with a proof (#509).
+            if !window_elapsed && is_provable(&e, submission_id) {
+                return Ok(Verdict::Pending);
+            }
             match consensus_outcome(&sub)? {
                 Some(v) => (v, ResolutionMethod::ReexecutionConsensus),
                 None if window_elapsed && sub.mismatch_votes > 0 => {

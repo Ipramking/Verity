@@ -44,6 +44,7 @@ response, stay optimistic (see [Trust assumptions and limits](#8-trust-assumptio
 | Settle by proof | `resolve_challenge_with_proof(submission_id, seal, journal) -> Result<Verdict, Error>` | in review: #680 (#508) |
 | Record the settling proof | event and storage for the proof that settled a challenge | **proposed** (#500) |
 | Case matrix | honest, wrong-output, wrong-input, wrong-program and garbage proofs | **proposed** (#501) |
+| A proof overrules the votes | `ProofPeriodOpen` (77), and the timing in [§2](#2-flow) | in review (#509) |
 | Challenge and settle in one call | `challenge_with_proof(challenger, submission_id, bond, seal, journal) -> Result<Verdict, Error>` | in review (#507) |
 
 ## 1. Problem and claim
@@ -130,9 +131,29 @@ whose agent committed a reviewed program.
    - **Rejected** (the proven output equals the claim): the verdict is
      `verified`. The challenger's bond goes to the agent.
 
-   A proof can arrive at any time until the submission is finalized, the same
-   window a consensus resolution has in v1. If no proof and no quorum arrive,
-   the challenge ends as v1's does.
+   A proof can arrive at any time until the submission is finalized. If no proof
+   and no quorum arrive, the challenge ends as v1's does.
+
+**A vote cannot shut the door on a proof (#509).** For a submission with an
+`image_id`, where W is its challenge window:
+
+- A consensus does not finalize it before the window ends.
+- It can be challenged even when the votes already decide it.
+- For one W after the challenge opens (the proof period),
+  `resolve_challenge` by consensus is refused with `ProofPeriodOpen`. Afterwards
+  a consensus may resolve the challenge, or a proof still can.
+
+Without an `image_id`, v1's rules apply unchanged. The proof period ends exactly
+when an unresolved challenge may expire, so the longest a submission waits before
+anyone can settle it stays **2W, as in v1**: 14 days with the longest window. That
+fits the storage TTL (about 28.9 days) and equals the example marketplace's
+`REFUND_GRACE_S`. A separate expiry window after the proof period would make it 3W,
+and the grace would then have to grow to match.
+
+This has a cost. After a mismatch majority on a provable submission, a challenger
+can bond late, wait out the proof period and take the challenger's share of a slash
+the votes had already decided. v1 refuses that challenge; here it can't be told apart
+from one made to prove the voters wrong.
 
 ## 3. What the contract checks, in order
 

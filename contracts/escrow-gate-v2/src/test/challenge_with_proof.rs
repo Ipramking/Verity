@@ -187,25 +187,25 @@ fn a_closed_window_or_a_finalized_submission_is_refused() {
     refused();
 }
 
+/// A provable submission waits for its window even when the votes agree, so a
+/// proof can still contradict them (#509).
 #[test]
-fn a_submission_the_votes_already_decide_is_refused() {
+fn a_proof_settles_a_submission_the_votes_already_decided() {
     let e = Env::default();
     let d = provable(&e);
     for _ in 0..3 {
         let rex = Address::generate(&e);
         register_rex(&d.w, &rex);
         d.w.client
-            .attest_replay(&rex, &d.id, &BytesN::from_array(&e, &OTHER_OUTPUT), &false);
+            .attest_replay(&rex, &d.id, &BytesN::from_array(&e, &CLAIM), &true);
     }
-    let good = proof(&e, INPUT, OTHER_OUTPUT);
-    assert_refused(
-        &d,
-        &d.challenger,
-        d.id,
-        CHALLENGE_BOND,
-        &good,
-        Error::ConsensusAlreadyReached,
+    let (seal, journal) = proof(&e, INPUT, OTHER_OUTPUT);
+    assert_eq!(
+        d.w.client
+            .challenge_with_proof(&d.challenger, &d.id, &CHALLENGE_BOND, &seal, &journal),
+        Verdict::Slashed
     );
+    d.assert_settled(Verdict::Slashed, Resolution::Upheld);
 }
 
 #[test]
