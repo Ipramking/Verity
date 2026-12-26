@@ -304,10 +304,13 @@ To put that in context, using testnet's live settings
 - The full transaction fee. It adds read and write bytes, the transaction
   size (a seal is 260 bytes), events and the inclusion fee, and needs a
   simulation against a deployed verifier (`stellar contract invoke --sim-only`).
-- v2's own overhead around the call: the journal decode, one sha256 over 68
-  bytes, and storage reads and writes. It can only be measured once #508
-  exists.
-- Mainnet settings. The CLI has no mainnet RPC configured here.
+
+**Measured since (#504):** the whole `resolve_challenge_with_proof` call, in
+`contracts/escrow-gate-v2/src/test/cost_report.rs`. It uses about 34 million
+instructions in the test and 36.4 million on testnet, about 9% of a
+transaction's limit. The escrow logic is about 2 million of that on testnet. The
+test fails if the call passes half the limit. Mainnet's `tx_max_instructions` is
+also 400,000,000 (read 2026-12-25).
 
 ## 7. Why not
 
