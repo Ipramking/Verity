@@ -60,10 +60,10 @@ pub const RISC0_GROTH16: soroban_sdk::Symbol = soroban_sdk::symbol_short!("risc0
 
 use events::{
     AdminChanged, AdminProposed, AttestationLockReleased, BondSettled, ChallengeExpired,
-    ChallengeOpened, ChallengeProven, ChallengeResolved, ConfigUpdated, Finalized, ProgramCommitted,
-    ReexecutorApprovalChanged, ReexecutorRegistered, ReexecutorStakeWithdrawn, ReplayAttested,
-    Slashed, SubmissionCreated, TaskProgramRegistered, TaskProgramRetired, TreasuryChanged,
-    VoterRewarded,
+    ChallengeOpened, ChallengeProven, ChallengeResolved, ConfigUpdated, Finalized,
+    ProgramCommitted, ReexecutorApprovalChanged, ReexecutorRegistered, ReexecutorStakeWithdrawn,
+    ReplayAttested, Slashed, SubmissionCreated, TaskProgramRegistered, TaskProgramRetired,
+    TreasuryChanged, VoterRewarded,
 };
 use soroban_sdk::{contract, contractimpl, panic_with_error, Address, Bytes, BytesN, Env, Symbol};
 pub use storage::ProofRecord;
