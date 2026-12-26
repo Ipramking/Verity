@@ -17,6 +17,8 @@ pub(crate) mod mock_verifier;
 mod proof_settlement;
 /// Every token is accounted for, whatever the order of votes and proofs (#515).
 mod proptest_lifecycle;
+/// The verdict follows the proven output hash, whatever the hashes (#506).
+mod proptest_proof;
 /// The same, with the real verifier wasm and real proofs (#510).
 mod real_proof;
 

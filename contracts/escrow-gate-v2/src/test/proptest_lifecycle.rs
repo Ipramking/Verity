@@ -103,7 +103,7 @@ fn base_config() -> ConfigRecord {
 
 /// Cases from `PROPTEST_CASES`, 64 when it is unset. `with_cases` alone
 /// would ignore the variable.
-fn cases() -> u32 {
+pub(super) fn cases() -> u32 {
     std::env::var("PROPTEST_CASES")
         .ok()
         .and_then(|v| v.parse().ok())

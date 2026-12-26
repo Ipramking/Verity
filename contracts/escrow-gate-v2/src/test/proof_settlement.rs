@@ -71,7 +71,7 @@ impl Dispute<'_> {
         }
     }
 
-    fn balances(&self) -> [i128; 4] {
+    pub fn balances(&self) -> [i128; 4] {
         let treasury = self.w.client.get_treasury().unwrap();
         [
             &self.agent,
@@ -105,23 +105,25 @@ impl Dispute<'_> {
         assert_eq!(self.balances(), [100 * XLM, 0, 0, 0]);
     }
 
+    /// Every record and balance a settlement could change.
+    pub fn state(&self) -> std::string::String {
+        std::format!(
+            "{:?} {:?} {:?}",
+            self.w.client.get_submission(&self.id),
+            self.w.client.get_challenge(&self.id),
+            self.balances(),
+        )
+    }
+
     /// `settle` refuses with `err`, and leaves every record and balance alone.
     pub fn assert_refused(&self, seal: &Bytes, journal: &Bytes, err: Error) {
-        let state = || {
-            std::format!(
-                "{:?} {:?} {:?}",
-                self.w.client.get_submission(&self.id),
-                self.w.client.get_challenge(&self.id),
-                self.balances(),
-            )
-        };
-        let before = state();
+        let before = self.state();
         assert_eq!(self.settle(seal, journal), Err(err));
-        assert_eq!(state(), before);
+        assert_eq!(self.state(), before);
     }
 }
 
-const IMAGE: [u8; 32] = [7u8; 32];
+pub(super) const IMAGE: [u8; 32] = [7u8; 32];
 
 fn mock_dispute(e: &Env) -> Dispute<'_> {
     let verifier = e.register(MockRiscZeroVerifier, ());
@@ -129,14 +131,14 @@ fn mock_dispute(e: &Env) -> Dispute<'_> {
 }
 
 /// A version-1 journal and the mock's seal for it.
-fn proof(e: &Env, input: [u8; 32], output: [u8; 32]) -> (Bytes, Bytes) {
+pub(super) fn proof(e: &Env, input: [u8; 32], output: [u8; 32]) -> (Bytes, Bytes) {
     let mut journal = Bytes::from_array(e, &1u32.to_be_bytes());
     journal.extend_from_array(&input);
     journal.extend_from_array(&output);
     (seal_for(e, &journal), journal)
 }
 
-fn seal_for(e: &Env, journal: &Bytes) -> Bytes {
+pub(super) fn seal_for(e: &Env, journal: &Bytes) -> Bytes {
     let digest = crate::journal::digest(e, journal);
     valid_seal(e, &BytesN::from_array(e, &IMAGE), &digest)
 }
