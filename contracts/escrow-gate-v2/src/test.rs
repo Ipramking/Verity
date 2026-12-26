@@ -17,6 +17,8 @@ mod challenge_with_proof;
 mod cost_report;
 /// A stand-in RISC Zero verifier with the real interface (#490).
 pub(crate) mod mock_verifier;
+/// Every way a dispute proof can be right or wrong (#501).
+mod proof_disputes;
 /// A vote cannot shut the door on a proof (#509).
 mod proof_period;
 /// What is kept and published about a proof that settled a challenge (#500).
