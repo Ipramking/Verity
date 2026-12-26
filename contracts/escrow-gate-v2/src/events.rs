@@ -95,6 +95,21 @@ pub struct ChallengeResolved {
     pub method: ResolutionMethod,
 }
 
+/// A proof settled the challenge (#500), published just before
+/// `ChallengeResolved`. The challenge is upheld exactly when the two output
+/// hashes differ. `get_proof` returns the same facts, with the verifier and time.
+#[contractevent]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChallengeProven {
+    #[topic]
+    pub submission_id: u64,
+    pub image_id: BytesN<32>,
+    pub journal_digest: BytesN<32>,
+    pub proven_output_hash: BytesN<32>,
+    pub claimed_output_hash: BytesN<32>,
+    pub upheld: bool,
+}
+
 /// The challenge lapsed with no resolution: no quorum reached a consensus in
 /// the window after it was opened, and both bonds were returned. `finalize`
 /// publishes it, because nothing else closes such a challenge.

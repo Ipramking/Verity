@@ -19,6 +19,8 @@ mod cost_report;
 pub(crate) mod mock_verifier;
 /// A vote cannot shut the door on a proof (#509).
 mod proof_period;
+/// What is kept and published about a proof that settled a challenge (#500).
+mod proof_record;
 /// Settling a challenge with a proof (#508).
 mod proof_settlement;
 /// Every token is accounted for, whatever the order of votes and proofs (#515).
