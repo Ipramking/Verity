@@ -969,15 +969,6 @@ mod task_programs {
         assert_eq!(w.client.get_image_id(&submission), Some(id));
         assert!(w.client.get_submission(&submission).is_some());
     }
-
-    #[test]
-    #[ignore = "needs the proof-settlement path, which lands later in the v2 chain"]
-    fn a_dispute_on_a_retired_program_still_settles_by_proof() {
-        // TODO(#496): once v2 can settle a challenge by proof, submit with a
-        // registered program, challenge, retire the program, then settle by
-        // proof and assert the verdict. The proof path must read the
-        // submission's committed image_id (get_image_id), never the live list.
-    }
 }
 
 // ── The proof journal (#497) ─────────────────────────────────────────────────

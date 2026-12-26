@@ -230,6 +230,26 @@ fn an_expired_challenge_cannot_be_settled_by_a_late_proof() {
     d.assert_refused(&seal, &journal, Error::ChallengeAlreadyResolved);
 }
 
+/// The proof is checked against the program committed at submit, never against
+/// the live list of programs (#496).
+#[test]
+fn a_dispute_on_a_retired_program_still_settles_by_proof() {
+    for (output, verdict) in [([4u8; 32], Verdict::Slashed), (CLAIM, Verdict::Verified)] {
+        let e = Env::default();
+        let d = mock_dispute(&e);
+        let image_id = BytesN::from_array(&e, &IMAGE);
+        d.w.client.retire_task_program(&d.w.admin, &image_id);
+        assert!(!d.w.client.is_task_program(&image_id));
+
+        let (seal, journal) = proof(&e, INPUT, output);
+        assert_eq!(d.settle(&seal, &journal), Ok(verdict));
+        match verdict {
+            Verdict::Slashed => d.assert_agent_slashed(),
+            _ => d.assert_agent_verified(),
+        }
+    }
+}
+
 #[test]
 fn resolve_challenge_still_refuses_the_zk_proof_method() {
     let e = Env::default();
